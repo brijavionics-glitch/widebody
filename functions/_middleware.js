@@ -1,12 +1,54 @@
 // Runs before every request to the app.
 // 1) Country check: only allowed countries can open the app. Everyone else is sent to a random website.
 //    The list is changed from the app (Settings > Allowed countries, password needed).
-// 2) Access check: phones that opened the app in the first 3 days are saved automatically.
-//    After that, a new phone must type a password: the admin password, or a one-time code made in the app.
+// 2) Access check: phones that open the app in the first 3 days after this update are saved automatically.
+//    After that, a new phone must type a password once: the admin password, or a one-time code made in the app.
+//    (The country, state and city check above always applies, from the first day.)
 //    A wrong password sends them to a random website.
 // The admin password is NOT in this file. It is the Cloudflare secret ADMIN_PASSWORD.
 
 const DEFAULT_COUNTRIES = ["IN", "SG", "TH", "LK", "VN"];   // India, Singapore, Thailand, Sri Lanka, Vietnam
+// Inside India: places where the app opens. "S:" = a whole state, "C:" = one city.
+const DEFAULT_PLACES = ["C:Mumbai"];                                     // Mumbai city only
+// Indian states and union territories: [code, name, other codes and names the location service may use]
+const STATES = [
+  ["AN", "Andaman and Nicobar Islands"], ["AP", "Andhra Pradesh"], ["AR", "Arunachal Pradesh"], ["AS", "Assam"],
+  ["BR", "Bihar"], ["CH", "Chandigarh"], ["CG", "Chhattisgarh", "CT"], ["DH", "Dadra and Nagar Haveli and Daman and Diu", "DN", "DD", "Daman and Diu", "Dadra and Nagar Haveli"],
+  ["DL", "Delhi", "National Capital Territory of Delhi", "NCT of Delhi"], ["GA", "Goa"], ["GJ", "Gujarat"], ["HR", "Haryana"],
+  ["HP", "Himachal Pradesh"], ["JK", "Jammu and Kashmir"], ["JH", "Jharkhand"], ["KA", "Karnataka"], ["KL", "Kerala"],
+  ["LA", "Ladakh"], ["LD", "Lakshadweep"], ["MP", "Madhya Pradesh"], ["MH", "Maharashtra"], ["MN", "Manipur"],
+  ["ML", "Meghalaya"], ["MZ", "Mizoram"], ["NL", "Nagaland"], ["OD", "Odisha", "OR", "Orissa"], ["PY", "Puducherry", "Pondicherry"],
+  ["PB", "Punjab"], ["RJ", "Rajasthan"], ["SK", "Sikkim"], ["TN", "Tamil Nadu"], ["TS", "Telangana", "TG"], ["TR", "Tripura"],
+  ["UP", "Uttar Pradesh"], ["UK", "Uttarakhand", "UT", "Uttaranchal"], ["WB", "West Bengal"],
+];
+// Cities: main name first, then other names the location service may use (suburbs count as the city)
+const CITIES = [
+  ["Mumbai", "Bombay", "Navi Mumbai", "Thane"], ["Pune", "Pimpri-Chinchwad", "Pimpri", "Chinchwad"], ["Delhi", "New Delhi"],
+  ["Bengaluru", "Bangalore"], ["Chennai", "Madras"], ["Kolkata", "Calcutta"], ["Hyderabad", "Secunderabad"], ["Ahmedabad"],
+  ["Lucknow"], ["Kanpur"], ["Noida", "Greater Noida"], ["Ghaziabad"], ["Gurugram", "Gurgaon"], ["Faridabad"], ["Jaipur"],
+  ["Kochi", "Cochin", "Ernakulam"], ["Thiruvananthapuram", "Trivandrum"], ["Kozhikode", "Calicut"], ["Nagpur"], ["Nashik"],
+  ["Aurangabad", "Chhatrapati Sambhajinagar"], ["Indore"], ["Bhopal"], ["Chandigarh", "Mohali", "Panchkula"], ["Amritsar"],
+  ["Varanasi"], ["Prayagraj", "Allahabad"], ["Agra"], ["Meerut"], ["Patna"], ["Bhubaneswar"], ["Guwahati"], ["Ranchi"],
+  ["Raipur"], ["Coimbatore"], ["Madurai"], ["Tiruchirappalli", "Trichy"], ["Visakhapatnam", "Vizag"], ["Vijayawada"],
+  ["Surat"], ["Vadodara", "Baroda"], ["Mangaluru", "Mangalore"], ["Mysuru", "Mysore"], ["Dehradun"], ["Srinagar"],
+  ["Jammu"], ["Leh"], ["Udaipur"], ["Jodhpur"], ["Port Blair"], ["Goa", "Panaji", "Vasco da Gama", "Margao"],
+];
+function cityOf(name) {                                         // main city name for the visitor, or their own city name
+  const n = String(name || "").trim().toLowerCase();
+  if (!n) return "";
+  const row = CITIES.find((r) => r.some((x) => x.toLowerCase() === n));
+  return row ? row[0] : String(name).trim();
+}
+function placeAllowed(places, st, city) {
+  return (st && places.includes("S:" + st)) || (city && places.some((p) => p.toLowerCase() === ("c:" + city).toLowerCase()));
+}
+function stateOf(regionCode, regionName) {                      // which state the visitor is in (our main code), or ""
+  const c = String(regionCode || "").toUpperCase(), n = String(regionName || "").toLowerCase();
+  for (const row of STATES) {
+    if (row[0] === c || row.slice(2).includes(c) || row.slice(1).some((x) => x.toLowerCase() === n)) return row[0];
+  }
+  return "";
+}
 const RANDOM_SITE = "https://en.wikipedia.org/wiki/Special:Random";
 const LEARN_DAYS = 3;                                          // first 3 days: every phone is saved automatically
 const CODE_MINUTES = 15;                                       // a new code must be used within 15 minutes
@@ -14,7 +56,7 @@ const COOKIE = "acc";
 const COOKIE_AGE = 400 * 86400;                                // longest a browser keeps it; renewed on every visit
 
 let tablesReady = false;
-let countriesCache = null, countriesAt = 0, lockAt = 0;
+let countriesCache = null, countriesAt = 0, placesCache = null, placesAt = 0, lockAt = 0;
 const knownIds = new Map();                                    // device id -> time checked (saves database reads)
 
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -45,7 +87,14 @@ async function allowedCountries(db) {
   countriesCache = list; countriesAt = Date.now();
   return list;
 }
-async function lockTime(db) {                                  // the moment the lock switches on (3 days after first use)
+async function allowedPlaces(db) {
+  if (placesCache && Date.now() - placesAt < 60000) return placesCache;
+  let list = DEFAULT_PLACES;
+  try { const v = await getMeta(db, "places"); if (v) list = JSON.parse(v); } catch (e) {}
+  placesCache = list; placesAt = Date.now();
+  return list;
+}
+async function lockTime(db) {                                  // the moment the password lock switches on
   if (lockAt) return lockAt;
   await db.prepare("INSERT OR IGNORE INTO access_meta (k, v) VALUES ('lock_at', ?)").bind(String(nowS() + LEARN_DAYS * 86400)).run();
   lockAt = Number(await getMeta(db, "lock_at"));
@@ -122,6 +171,12 @@ export async function onRequest(context) {
   // ---- 1) country check: not on the list = random website
   const countries = await allowedCountries(db);
   if (country && !countries.includes(country)) return Response.redirect(RANDOM_SITE, 302);
+  // ---- inside India: only the allowed states and cities
+  const inIndia = country === "IN";
+  const myState = inIndia ? stateOf(cf.regionCode, cf.region) : "";
+  const myCity = inIndia ? cityOf(cf.city) : "";
+  const places = await allowedPlaces(db);
+  if ((myState || myCity) && !placeAllowed(places, myState, myCity)) return Response.redirect(RANDOM_SITE, 302);
 
   // the privacy page is always open (Google Play needs it)
   if (path === "/privacy.html") return context.next();
@@ -189,6 +244,27 @@ export async function onRequest(context) {
       return json({ ok: true, countries: list });
     }
     return json({ countries, here: country });
+  }
+
+  // allowed places in India (states and cities): read, or change (admin password needed)
+  if (path === "/api/access/places") {
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (!passwordOk(env, body.password)) return json({ ok: false, error: "Wrong password" }, 403);
+      const codes = STATES.map((r) => r[0]);
+      const list = [...new Set((Array.isArray(body.places) ? body.places : []).map((x) => {
+        const v = String(x || "").trim();
+        if (/^S:/i.test(v) && codes.includes(v.slice(2).toUpperCase())) return "S:" + v.slice(2).toUpperCase();
+        if (/^C:/i.test(v) && v.length > 3 && v.length < 50) return "C:" + cityOf(v.slice(2));
+        return "";
+      }).filter(Boolean))].slice(0, 100);
+      if (!list.length) return json({ ok: false, error: "Keep at least one place" }, 400);
+      if ((myState || myCity) && !placeAllowed(list, myState, myCity)) return json({ ok: false, error: "You cannot remove the place you are in now" }, 400);
+      await setMeta(db, "places", JSON.stringify(list));
+      placesCache = list; placesAt = Date.now();
+      return json({ ok: true, places: list });
+    }
+    return json({ places, states: STATES.map((r) => [r[0], r[1]]), cities: CITIES.map((r) => r[0]), here: { state: myState, city: myCity } });
   }
 
   // renew the phone's pass on every page open, so it never runs out
