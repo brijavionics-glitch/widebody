@@ -28,7 +28,7 @@
   <div id="bottomwhite">
   <h2 class="sec">Settings</h2>
   <details class="set" id="set-stations">
-    <summary>🛫 Stations · add or remove</summary>
+    <summary>🛫 Add stations · airports shown in the app</summary>
     <div class="setbody">
       <div id="stationlist" class="chips"></div>
       <div class="addrow">
@@ -61,8 +61,21 @@
     </div>
   </details>
 
+  <details class="set" id="set-places">
+    <summary>🇮🇳 Add cities or states · where the app can be opened in India</summary>
+    <div class="setbody">
+      <div id="placelist" class="chips"></div>
+      <div class="addrow">
+        <input id="placeinput" placeholder="Start typing, e.g. Pune or Uttar Pradesh" autocomplete="off" maxlength="60">
+        <button id="placeadd" class="btn">Add</button>
+      </div>
+      <div id="placesug" class="sug"></div>
+      <p class="hint">Inside India, only people in these cities or states can open the app. Others are sent to a random website. A password is asked every time you add or remove.</p>
+    </div>
+  </details>
+
   <details class="set" id="set-countries">
-    <summary>🌍 Allowed countries · add or remove</summary>
+    <summary>🌍 Add countries · where the app can be opened</summary>
     <div class="setbody">
       <div id="countrylist" class="chips"></div>
       <div class="addrow">

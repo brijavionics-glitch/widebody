@@ -476,7 +476,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 8 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 9 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
@@ -758,6 +758,10 @@
     if (e.target.id === "onlinebtn") { showOnline(); return; }
     if (e.target.id === "codemake") { makeCode(); return; }
     if (e.target.id === "countryadd") { addCountry(); return; }
+    if (e.target.id === "placeadd") { addPlace(); return; }
+    { const b = e.target.closest && e.target.closest("button[data-pickplace]"); if (b) { addPlace(b.dataset.pickplace); return; } }
+    { const b = e.target.closest && e.target.closest("button[data-delplace]");
+      if (b) { const p = b.dataset.delplace; savePlaces(allowedPlaces.filter((x) => x !== p), "Password to remove " + placeLabel(p)); return; } }
     { const b = e.target.closest && e.target.closest("button[data-delcountry]");
       if (b) { const c = b.dataset.delcountry; saveCountries(allowedCountries.filter((x) => x !== c), "Password to remove " + countryName(c)); return; } }
 
@@ -806,6 +810,47 @@
     $("countryinput").value = "";
     saveCountries([...allowedCountries, code], "Password to allow " + countryName(code));
   }
+  // allowed places inside India: whole states ("S:UP") or single cities ("C:Mumbai")
+  let allowedPlaces = [], allStates = [], allCities = [];
+  const stateName = (c) => (allStates.find((r) => r[0] === c) || [c, c])[1];
+  const placeLabel = (p) => p.startsWith("S:") ? stateName(p.slice(2)) + " · whole state" : p.slice(2) + " · city";
+  async function loadPlaces() {
+    const j = await api("access/places").catch(() => ({}));
+    if (Array.isArray(j.places)) { allowedPlaces = j.places; allStates = j.states || []; allCities = j.cities || []; renderPlaces(); }
+  }
+  function renderPlaces() {
+    if (!$("placelist")) return;
+    $("placelist").innerHTML = allowedPlaces.map((p) => `<span class="chip">${esc(placeLabel(p))}<button data-delplace="${esc(p)}">✕</button></span>`).join("");
+  }
+  async function savePlaces(list, what) {
+    const pw = await askPassword(what);
+    if (pw == null) return;
+    const j = await post("access/places", { password: pw, places: list });
+    if (!j.ok) return toast(j.error || "Could not save");
+    allowedPlaces = j.places; renderPlaces();
+  }
+  function placeSuggest() {
+    const v = $("placeinput").value.trim().toLowerCase();
+    if (!v) { $("placesug").innerHTML = ""; return; }
+    const hits = allCities.filter((c) => c.toLowerCase().includes(v)).map((c) => ["C:" + c, c + " · city"])
+      .concat(allStates.filter((r) => r[1].toLowerCase().includes(v)).map((r) => ["S:" + r[0], r[1] + " · whole state"]))
+      .sort((a, b) => a[1].toLowerCase().indexOf(v) - b[1].toLowerCase().indexOf(v)).slice(0, 8);
+    $("placesug").innerHTML = hits.map(([p, t]) => `<button data-pickplace="${esc(p)}">${esc(t)}</button>`).join("");
+  }
+  function addPlace(picked) {
+    let p = picked || "";
+    if (!p) {
+      const raw = $("placeinput").value.trim(), v = raw.toLowerCase();
+      if (!raw) return;
+      const ct = allCities.find((c) => c.toLowerCase() === v), st = allStates.find((r) => r[1].toLowerCase() === v);
+      p = ct ? "C:" + ct : st ? "S:" + st[0] : "C:" + raw;
+    }
+    $("placesug").innerHTML = "";
+    if (allowedPlaces.some((x) => x.toLowerCase() === p.toLowerCase())) return toast(placeLabel(p) + " is already added");
+    $("placeinput").value = "";
+    savePlaces([...allowedPlaces, p], "Password to add " + placeLabel(p));
+  }
+
   async function makeCode() {
     const pw = await askPassword("Password to make an access code");
     if (pw == null) return;
@@ -834,6 +879,8 @@
   render();                    // last saved data shows at once
   renderSettings();
   loadCountries();
+  loadPlaces();
+  if ($("placeinput")) $("placeinput").oninput = placeSuggest;
   setupSettings();
   setInterval(applyTheme, 60000);
   loadSettings().then(refreshData);
