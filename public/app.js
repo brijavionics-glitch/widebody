@@ -476,7 +476,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 7 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 8 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
@@ -756,6 +756,10 @@
     if (tb) { S.type = tb.dataset.type; store.set("type", S.type); render(); return; }
     if (e.target.id === "nextday") { const st = currentPage().key; S.nextDay[st] = !S.nextDay[st]; render(); refreshData(); return; }
     if (e.target.id === "onlinebtn") { showOnline(); return; }
+    if (e.target.id === "codemake") { makeCode(); return; }
+    if (e.target.id === "countryadd") { addCountry(); return; }
+    { const b = e.target.closest && e.target.closest("button[data-delcountry]");
+      if (b) { const c = b.dataset.delcountry; saveCountries(allowedCountries.filter((x) => x !== c), "Password to remove " + countryName(c)); return; } }
 
     if (e.target.id === "sheet") $("sheet").classList.add("hidden");
   });
@@ -765,6 +769,57 @@
     else { chip(); wake(); if (nowS() - S.lastUpdate > 15) refreshData(); loadMsgMeta(); ping(); }
   });
   window.addEventListener("pagehide", sleepReset);
+
+  // ------------------------------------------------------------------ access codes and allowed countries
+  const COUNTRY = { IN: "India", SG: "Singapore", TH: "Thailand", LK: "Sri Lanka", VN: "Vietnam", AE: "UAE", SA: "Saudi Arabia",
+    QA: "Qatar", OM: "Oman", KW: "Kuwait", BH: "Bahrain", NP: "Nepal", BD: "Bangladesh", MV: "Maldives", MY: "Malaysia",
+    ID: "Indonesia", PH: "Philippines", HK: "Hong Kong", JP: "Japan", KR: "South Korea", CN: "China", TW: "Taiwan",
+    AU: "Australia", NZ: "New Zealand", GB: "United Kingdom", IE: "Ireland", FR: "France", DE: "Germany", NL: "Netherlands",
+    IT: "Italy", ES: "Spain", CH: "Switzerland", AT: "Austria", BE: "Belgium", DK: "Denmark", SE: "Sweden", NO: "Norway",
+    FI: "Finland", RU: "Russia", TR: "Turkey", EG: "Egypt", KE: "Kenya", ZA: "South Africa", MU: "Mauritius",
+    US: "United States", CA: "Canada", MX: "Mexico", BR: "Brazil", IL: "Israel", PK: "Pakistan" };
+  const countryName = (c) => COUNTRY[c] || c;
+  let allowedCountries = [];
+  async function loadCountries() {
+    const j = await api("access/countries").catch(() => ({}));
+    if (Array.isArray(j.countries)) { allowedCountries = j.countries; renderCountries(); }
+  }
+  function renderCountries() {
+    if (!$("countrylist")) return;
+    $("countrylist").innerHTML = allowedCountries.map((c) => `<span class="chip">${esc(countryName(c))} (${esc(c)})<button data-delcountry="${c}">✕</button></span>`).join("");
+    $("countrynames").innerHTML = Object.entries(COUNTRY).map(([c, n]) => `<option value="${esc(n)}"></option>`).join("");
+  }
+  async function saveCountries(list, what) {
+    const pw = await askPassword(what);
+    if (pw == null) return;
+    const j = await post("access/countries", { password: pw, countries: list });
+    if (!j.ok) return toast(j.error || "Could not save");
+    allowedCountries = j.countries; renderCountries();
+  }
+  function addCountry() {
+    const v = $("countryinput").value.trim();
+    if (!v) return;
+    const up = v.toUpperCase();
+    const code = /^[A-Z]{2}$/.test(up) ? up : (Object.entries(COUNTRY).find(([c, n]) => n.toUpperCase() === up) || [])[0];
+    if (!code) return toast("Country not found. Type its 2-letter code, like AE for UAE.");
+    if (allowedCountries.includes(code)) return toast(countryName(code) + " is already allowed");
+    $("countryinput").value = "";
+    saveCountries([...allowedCountries, code], "Password to allow " + countryName(code));
+  }
+  async function makeCode() {
+    const pw = await askPassword("Password to make an access code");
+    if (pw == null) return;
+    const j = await post("access/newcode", { password: pw });
+    if (!j.ok) return toast(j.error || "Could not make a code");
+    const msg = `Your access code is ${j.code}\nOpen ${location.origin} and type this code.\nIt works once, within ${j.minutes} minutes.`;
+    $("sheetbody").innerHTML = `<h3>New access code</h3><div style="font-size:34px;font-weight:900;letter-spacing:6px;text-align:center;margin:10px 0">${esc(j.code)}</div>` +
+      `<p class="hint" style="text-align:center">Works once, on one phone, within ${j.minutes} minutes.</p>` +
+      `<div class="rowb"><a class="btn green" style="text-decoration:none;display:inline-block" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Share on WhatsApp</a>` +
+      `<button class="btn" id="codecopy">Copy</button><button class="btn" id="codeclose">Close</button></div>`;
+    $("sheet").classList.remove("hidden");
+    $("codecopy").onclick = () => { try { navigator.clipboard.writeText(msg); $("codecopy").textContent = "Copied"; } catch (e) {} };
+    $("codeclose").onclick = () => $("sheet").classList.add("hidden");
+  }
 
   async function loadSettings() {
     const j = await api("settings").catch(() => null);
@@ -778,6 +833,7 @@
   chip();
   render();                    // last saved data shows at once
   renderSettings();
+  loadCountries();
   setupSettings();
   setInterval(applyTheme, 60000);
   loadSettings().then(refreshData);

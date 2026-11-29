@@ -53,6 +53,27 @@
     </div>
   </details>
 
+  <details class="set" id="set-access">
+    <summary>🔑 Make access code</summary>
+    <div class="setbody">
+      <div class="rowb"><button id="codemake" class="btn">Make new code</button></div>
+      <p class="hint">Each code works once, on one phone, and must be used within 15 minutes. A password is asked.</p>
+    </div>
+  </details>
+
+  <details class="set" id="set-countries">
+    <summary>🌍 Allowed countries · add or remove</summary>
+    <div class="setbody">
+      <div id="countrylist" class="chips"></div>
+      <div class="addrow">
+        <input id="countryinput" list="countrynames" placeholder="Country, e.g. UAE" autocomplete="off" maxlength="40">
+        <button id="countryadd" class="btn">Add</button>
+      </div>
+      <datalist id="countrynames"></datalist>
+      <p class="hint">People in other countries are sent to a random website. A password is asked every time you add or remove.</p>
+    </div>
+  </details>
+
   <details class="set" id="set-voice">
     <summary>🎙️ Team voice message · record and send</summary>
     <div class="setbody" id="voicebody"></div>
