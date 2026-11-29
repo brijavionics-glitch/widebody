@@ -7,7 +7,7 @@
 //    A wrong password sends them to a random website.
 // The admin password is NOT in this file. It is the Cloudflare secret ADMIN_PASSWORD.
 
-const DEFAULT_COUNTRIES = ["IN", "SG", "TH", "LK", "VN"];   // India, Singapore, Thailand, Sri Lanka, Vietnam
+const DEFAULT_COUNTRIES = ["IN"];                             // India only (and inside India, Mumbai only)
 // Inside India: places where the app opens. "S:" = a whole state, "C:" = one city.
 const DEFAULT_PLACES = ["C:Mumbai"];                                     // Mumbai city only
 // Indian states and union territories: [code, name, other codes and names the location service may use]
