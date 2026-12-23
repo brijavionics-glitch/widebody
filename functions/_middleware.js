@@ -161,6 +161,11 @@ export async function onRequest(context) {
   const { request, env } = context;
   const db = env.DB;
   if (!db) return context.next();                              // no database linked: do not block anything
+  const path0 = new URL(request.url).pathname;
+  // OPEN ACCESS: the app opens for everyone, any phone, any place, no code. Only the admin routes (/api/access/...) keep their checks.
+  // To bring the code screen back, set OPEN_ACCESS to false.
+  const OPEN_ACCESS = true;
+  if (OPEN_ACCESS && !path0.startsWith("/api/access/")) return context.next();
   await setup(db);
 
   const url = new URL(request.url);
