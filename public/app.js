@@ -63,7 +63,9 @@
 
   // ------------------------------------------------------------------ server calls
   async function api(path, opts) {
-    const r = await fetch("/api/" + path, opts);
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);     // never wait forever
+    let r;
+    try { r = await fetch("/api/" + path, Object.assign({ signal: ac.signal }, opts)); } finally { clearTimeout(to); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok && !j.error) j.error = "Error " + r.status;
     return j;
@@ -148,10 +150,16 @@
     const old = ((S.sched[reg] || {}).flights || []).filter((f) => Math.max(f.sd || 0, f.sa || 0) > now - 12 * 3600 && !flights.some((n) => n.flight === f.flight));
     S.sched[reg] = { t: now, flights: old.concat(flights) };
   }
+  // The update can never get stuck: it has a time limit, and a stuck one is simply started again.
   async function refreshData() {
-    if (S.loading) return;
-    S.loading = true;
+    if (S.loading && nowS() - (S.loadStart || 0) < 100) return;
+    S.loading = true; S.loadStart = nowS();
     renderStatus();
+    try { await Promise.race([refreshInner(), new Promise((res) => setTimeout(res, 95000))]); }
+    catch (e) { /* the next update tries again */ }
+    S.loading = false; renderStatus(); render();
+  }
+  async function refreshInner() {
     // one list per airport (all arrivals and departures), then pick out our aircraft
     const ahead = Object.values(S.nextDay).some(Boolean) ? 50 : 26;
     const byReg = {};
@@ -623,7 +631,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 15 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 16 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

@@ -409,7 +409,7 @@ export async function onRequest(context) {
           let data;
           try {
             let r = await fetch(url, { headers: UA });
-            if (!r.ok) { await sleep(700); r = await fetch(url, { headers: UA }); }     // one more try, a little later
+            if (!r.ok && out.pagesOk + out.pagesFail < 20) { await sleep(700); r = await fetch(url, { headers: UA }); }     // one more try (the free plan allows only about 50 outside requests)
             if (!r.ok) throw new Error("status " + r.status);
             data = await r.json();
             out.pagesOk++;
