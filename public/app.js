@@ -63,7 +63,7 @@
 
   // ------------------------------------------------------------------ server calls
   async function api(path, opts) {
-    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);     // never wait forever
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);     // never wait forever
     let r;
     try { r = await fetch("/api/" + path, Object.assign({ signal: ac.signal }, opts)); } finally { clearTimeout(to); }
     const j = await r.json().catch(() => ({}));
