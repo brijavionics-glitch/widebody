@@ -631,7 +631,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 16 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 17 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

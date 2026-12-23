@@ -494,6 +494,28 @@ export async function onRequest(context) {
           out.ok = true; out.backup = true;
         } catch (e) { /* stays failed */ }
       }
+      // Our other app, Tailtrack, already keeps a saved answer for its aircraft. Read it (no extra question to Flightradar24
+      // from here) and add those flights, so they show here too.
+      try {
+        const { data } = await cachedFetch(context, "https://tailtrack.pages.dev/api/snapshot", 300);
+        let fleet = DEFAULT_REGS;
+        try { const st = await getKV(env, "settings", null); if (st && Array.isArray(st.regs)) fleet = st.regs; } catch (e) { /* default list */ }
+        const fresh = out.ok && !out.partial && !out.backup && !out.stale;       // our own list is complete: only add what it lacks
+        const lo = now + from * 3600, hi = now + to * 3600;
+        let added = 0;
+        for (const [reg, row] of Object.entries((data && data.regs) || {})) {
+          if (!fleet.includes(reg)) continue;
+          for (const f of row.flights || []) {
+            for (const [list, mine, at] of [[out.arr, f.dest === code, f.sa], [out.dep, f.origin === code, f.sd]]) {
+              if (!mine || !f.flight || !at || at < lo || at > hi) continue;
+              const i = list.findIndex((x) => x.flight === f.flight && Math.abs((x.sd || x.sa) - (f.sd || f.sa)) < 6 * 3600);
+              if (i < 0) { list.push(f); added++; } else if (!fresh) { list[i] = f; added++; }
+            }
+          }
+        }
+        if (added && !out.ok) { out.ok = true; out.backup = true; }
+        out.shared = added;
+      } catch (e) { /* Tailtrack not reachable: show what we have */ }
       const body = JSON.stringify(out);
       if (out.ok && !out.partial && !out.backup) context.waitUntil(caches.default.put(key, new Response(body, { headers: { "cache-control": "public, max-age=540" } })));
       return new Response(body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
