@@ -338,6 +338,76 @@ async function backupFlight(ctx, reg) {
            text: "Estimated (backup)", live: true, dgate: "", dbag: "", backup: true, model: L.model };
 }
 
+// ---------------- live tracker matching ----------------
+// Which of our aircraft is at (or near) Mumbai / Delhi right now, flying or on the ground, and which flight is it doing?
+// The free live tracker gives the aircraft number and call sign; the airport websites give the time. A match is saved, so it
+// stays after the aircraft switches off. Nothing is guessed: an aircraft on the ground counts only if the airport lists that flight.
+const TRK_POINTS = { BOM: [19.09, 72.87], DEL: [28.57, 77.10] };
+async function trackerFlights(ctx, env, fleet) {
+  const cache = caches.default;
+  const ck = new Request("https://tracker-cache/match/" + Math.floor(Date.now() / 300000));
+  const hit = await cache.match(ck);
+  if (hit) return await hit.json();
+  const now = Math.floor(Date.now() / 1000);
+  let saved = {};
+  try { saved = (await getKV(env, "trk", {})) || {}; } catch (e) { saved = {}; }
+  const seen = new Map();
+  for (const [code, p] of Object.entries(TRK_POINTS)) {
+    try {
+      const { data } = await cachedFetch(ctx, `https://api.adsb.lol/v2/point/${p[0]}/${p[1]}/250`, 90);
+      for (const a of (data.ac || data.aircraft || [])) {
+        const reg = fmtReg(a.r || ""), cs = String(a.flight || "").trim().toUpperCase();
+        if (!fleet.includes(reg) || seen.has(reg) || !/^[A-Z0-9]{3,8}$/.test(cs)) continue;
+        const ground = a.alt_baro === "ground";
+        if (ground && bkNm(a.lat, a.lon, p[0], p[1]) > 8) continue;
+        seen.set(reg, { a, cs, ground, code });
+      }
+    } catch (e) { /* the other airport may still answer */ }
+  }
+  let looked = 0;
+  for (const [reg, x] of seen) {
+    if (looked >= 8) break;                      // the free plan allows only a limited number of outside requests
+    looked++;
+    try {
+      const { data } = await cachedFetch(ctx, "https://api.adsbdb.com/v0/callsign/" + encodeURIComponent(x.cs), 6 * 3600);
+      const fr = ((data || {}).response || {}).flightroute;
+      if (!fr || !fr.origin || !fr.destination) continue;
+      const o = fr.origin, d = fr.destination;
+      const flight = fmtFlight(fr.callsign_iata || x.cs.replace(/^AIC(?=\d)/, "AI"));
+      const air = bkNm(+o.latitude, +o.longitude, +d.latitude, +d.longitude) / 450 * 3600 + 1200;   // about how long the trip takes
+      let sd = 0, sa = 0, ea = 0;
+      const dep = x.ground ? o.iata_code === x.code : TRK_POINTS[o.iata_code] !== undefined;
+      const arr = x.ground ? d.iata_code === x.code : TRK_POINTS[d.iata_code] !== undefined;
+      if (dep) {
+        if (o.iata_code === "BOM") { const p = bkNearest(await bomTimes(ctx, flight, bkDay(now), "D"), now); if (p) sd = p[0]; }
+        else if (o.iata_code === "DEL") sd = await delhiTime(ctx, flight, "departure", now);
+      }
+      if (arr) {
+        if (d.iata_code === "BOM") { const p = bkNearest(await bomTimes(ctx, flight, bkDay(now), "A"), now); if (p) { sa = p[0]; ea = p[1]; } }
+        else if (d.iata_code === "DEL") sa = await delhiTime(ctx, flight, "arrival", now);
+      }
+      if (!x.ground) {                                  // flying: arrival time from the distance left
+        const gs = parseFloat(x.a.gs), la = parseFloat(x.a.lat), lo = parseFloat(x.a.lon);
+        if (!(gs > 60)) continue;
+        ea = ea || Math.round(now + (bkNm(la, lo, +d.latitude, +d.longitude) / gs * 60 + 8) * 60);
+        sa = sa || ea; sd = sd || Math.round(ea - air);
+      } else {                                          // on the ground: only with a time from the airport website
+        if (sd && Math.abs(sd - now) < 8 * 3600 && o.iata_code === x.code) sa = sa || Math.round(sd + air);
+        else if (sa && Math.abs(sa - now) < 8 * 3600 && d.iata_code === x.code) sd = sd || Math.round(sa - air);
+        else continue;
+      }
+      const key = flight + "|" + bkDay(sd);
+      saved[key] = { flight, reg, origin: o.iata_code, dest: d.iata_code, sd, sa, rd: x.ground ? 0 : sd, ra: 0, ed: sd, ea: ea || sa,
+                     text: "Estimated (backup)", live: !x.ground, dgate: "", dbag: "", backup: true, model: String(x.a.t || ""), t: now };
+    } catch (e) { /* this aircraft is tried again next time */ }
+  }
+  for (const [k, f] of Object.entries(saved)) if (Math.max(f.sd || 0, f.sa || 0) < now - 24 * 3600) delete saved[k];
+  const out = Object.values(saved);
+  try { await setKV(env, "trk", saved); } catch (e) { /* shown anyway */ }
+  ctx.waitUntil(cache.put(ck, new Response(JSON.stringify(out), { headers: { "cache-control": "public, max-age=300" } })));
+  return out;
+}
+
 // ---------------- database (free D1) ----------------
 async function db(env) {
   if (!env.DB) throw new Error("Database not connected. Add a D1 binding called DB in Cloudflare.");
@@ -494,6 +564,20 @@ export async function onRequest(context) {
           out.ok = true; out.backup = true;
         } catch (e) { /* stays failed */ }
       }
+      try {                        // aircraft seen by the live tracker (only when our own list is not complete)
+        if ((code === "BOM" || code === "DEL") && (!out.ok || out.partial || out.backup || out.stale)) {
+          let fleet = DEFAULT_REGS;
+          try { const st = await getKV(env, "settings", null); if (st && Array.isArray(st.regs)) fleet = st.regs; } catch (e) { /* default list */ }
+          for (const f of await trackerFlights(context, env, fleet)) {
+            for (const [list, mine] of [[out.arr, f.dest === code], [out.dep, f.origin === code]]) {
+              if (!mine) continue;
+              const i = list.findIndex((x) => x.flight === f.flight && Math.abs((x.sd || x.sa) - f.sd) < 6 * 3600);
+              if (i < 0) list.push(f); else if (list[i].reg !== f.reg) list[i] = f;      // a different aircraft: aircraft change
+              if (!out.ok) { out.ok = true; out.backup = true; }
+            }
+          }
+        }
+      } catch (e) { /* show what we have */ }
       // Our other app, Tailtrack, already keeps a saved answer for its aircraft. Read it (no extra question to Flightradar24
       // from here) and add those flights, so they show here too.
       try {
