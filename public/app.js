@@ -156,10 +156,11 @@
     const ahead = Object.values(S.nextDay).some(Boolean) ? 50 : 26;
     const byReg = {};
     let okCount = 0, failCount = 0, bkUsed = false;
+    const failed = new Set();                  // airports whose list did not come from Flightradar24 this time
     await pool(S.settings.stations.map((x) => x.code), 2, async (code) => {
       const j = await api(`airport?code=${code}&from=-12&to=${ahead}`).catch(() => null);
-      if (!j || !j.ok) { failCount++; return; }
-      if (j.backup) bkUsed = true; else okCount++;
+      if (!j || !j.ok) { failCount++; failed.add(code); return; }
+      if (j.backup) { bkUsed = true; failCount++; failed.add(code); } else okCount++;
       for (const f of j.arr.concat(j.dep)) (byReg[f.reg] = byReg[f.reg] || []).push(f);
     });
     S.health["Flightradar24"] = okCount ? true : (failCount || bkUsed ? false : undefined);
@@ -193,7 +194,14 @@
           const k = f.flight + "|" + (f.sd || f.sa);
           if (!seen.has(k)) { seen.add(k); list.push(f); }
         }
-        // keep the old data for an aircraft only when an airport list failed to load
+        // an airport list that failed or came only from the backup: keep the flights we already knew at that airport
+        if (failed.size && S.sched[reg]) {
+          for (const o of S.sched[reg].flights || []) {
+            const k = o.flight + "|" + (o.sd || o.sa);
+            if ((failed.has(o.origin) || failed.has(o.dest)) && !seen.has(k) && Math.max(o.sd || 0, o.sa || 0) > t - 12 * 3600) { seen.add(k); list.push(o); }
+          }
+          list.sort((x, y) => (x.sd || x.sa) - (y.sd || y.sa));
+        }
         if (list.length || !failCount || !S.sched[reg]) S.sched[reg] = { t, flights: list };
       }
     }
@@ -615,7 +623,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 14 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 15 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
