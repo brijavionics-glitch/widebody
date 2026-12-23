@@ -86,6 +86,8 @@
       if (j.ok && Array.isArray(j.rows)) { S.bay = { t: nowS(), rows: j.rows }; store.set("bay", S.bay); S.bayErr = false; }
       else S.bayErr = true;
     } catch (e) { S.bayErr = true; }
+    S.health["Delhi airport"] = !S.bayErr;
+    renderStatus();
     render();
   }
   // gate of one flight: flight number must match and the time must be the same flight (within 12 hours)
@@ -132,8 +134,10 @@
       if (j.ok && Array.isArray(j.rows)) {
         const keep = (S.bayBom.rows || []).filter((x) => !ask.some((r) => r.flight === x[0]));   // new answers replace the old ones
         S.bayBom = { t: nowS(), rows: keep.concat(j.rows) }; store.set("bayBom", S.bayBom); S.bayBomErr = false;
-      } else S.bayBomErr = true;
-    } catch (e) { S.bayBomErr = true; }
+        S.health["Mumbai airport"] = true;
+      } else { S.bayBomErr = true; S.health["Mumbai airport"] = false; }
+    } catch (e) { S.bayBomErr = true; S.health["Mumbai airport"] = false; }
+    renderStatus();
     render();
   }
 
@@ -591,10 +595,10 @@
   }
   function renderStatus() {
     const t = S.lastUpdate ? `${dmy(S.lastUpdate)} · ${hhmm(S.lastUpdate)} IST` : "not yet";
-    const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB"].map((n) => {
+    const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 12 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 13 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
