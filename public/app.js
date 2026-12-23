@@ -169,6 +169,23 @@
       okCount = 0;
     }
     if (okCount) {
+      // The airport lists only know an aircraft for a flight once the airline has assigned it. An aircraft that arrives at one of our
+      // airports but has NO departure listed after it is asked about directly (Flightradar24 knows its next flight earlier).
+      try {
+        const codes = S.settings.stations.map((x) => x.code), t0 = nowS();
+        const need = S.settings.regs.filter((reg) => {
+          const fl = byReg[reg] || [];
+          return fl.some((a) => codes.includes(a.dest) && a.sa && a.sa > t0 - 6 * 3600 &&
+            !fl.some((d) => d.origin === a.dest && d.sd && d.sd > a.sa));
+        }).slice(0, 20);
+        for (let i = 0; i < need.length; i += 10) {
+          const j = await api("fr24batch?by=reg&q=" + encodeURIComponent(need.slice(i, i + 10).join(",")));
+          for (const [reg, r] of Object.entries(j.results || {})) {
+            if (!r || !r.ok) continue;
+            for (const f of r.flights) if (f.flight && (f.sd || f.sa)) (byReg[reg] = byReg[reg] || []).push(Object.assign({ reg }, f));
+          }
+        }
+      } catch (e) { /* the airport lists alone are still shown */ }
       const t = nowS();
       for (const reg of S.settings.regs) {
         const seen = new Set(), list = [];
@@ -598,7 +615,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 13 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 14 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
