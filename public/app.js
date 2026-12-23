@@ -57,6 +57,9 @@
   };
   if (!S.sid) { S.sid = Math.random().toString(36).slice(2, 12); store.set("sid", S.sid); }
 
+  // Only the Mumbai and Delhi pages are shown, also on phones that had the other cities saved.
+  function onlyOurs(list) { const l = (list || []).filter((x) => x.code === "BOM" || x.code === "DEL"); return l.length ? l : [{ code: "BOM", name: "Mumbai" }, { code: "DEL", name: "Delhi" }]; }
+  S.settings.stations = onlyOurs(S.settings.stations);
   const pages = () => S.settings.stations.map((s) => ({ key: s.code, label: s.name + " Live" })).concat([{ key: "FLEET", label: "Fleet" }]);
   const currentPage = () => { const p = pages(); return p.find((x) => x.key === S.page) || p[0]; };
   const stationName = (code) => (S.settings.stations.find((s) => s.code === code) || {}).name || cityName(code);
@@ -631,7 +634,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 17 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 18 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
@@ -1025,7 +1028,7 @@
     const j = await api("settings").catch(() => null);
     if (j && Array.isArray(j.stations) && Array.isArray(j.regs)) {
       const changed = JSON.stringify(j) !== JSON.stringify(S.settings);
-      S.settings = { stations: j.stations, regs: j.regs }; store.set("settings", S.settings);
+      S.settings = { stations: onlyOurs(j.stations), regs: j.regs }; store.set("settings", S.settings);
       if (changed) { renderSettings(); render(); }
     }
   }
