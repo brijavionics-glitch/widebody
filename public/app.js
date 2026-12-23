@@ -43,6 +43,10 @@
     type: store.get("type", "ALL"),            // aircraft type filter: ALL, B777, B787, A330, A350, B737, A320
     page: store.get("page", null),            // remembered page (opens where you left it)
     nextDay: {},
+    bay: store.get("bay", { t: 0, rows: [] }), // Delhi gate list from the Delhi airport website (only used on the Delhi page)
+    bayErr: false,
+    bayBom: store.get("bayBom", { t: 0, rows: [] }),   // Mumbai bay list (only the flights asked for), only used on the Mumbai page
+    bayBomErr: false,
     sched: store.get("sched", {}),            // reg -> {t, flights}   (last saved data, shown at once)
     pos: store.get("pos", {}),                // reg -> {t, ...}
     health: {},                               // source -> true/false
@@ -75,6 +79,64 @@
   }
 
   const chunks = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+  async function loadBay() {
+    if (!S.settings.stations.some((s) => s.code === "DEL")) return;
+    try {
+      const j = await api("bay");
+      if (j.ok && Array.isArray(j.rows)) { S.bay = { t: nowS(), rows: j.rows }; store.set("bay", S.bay); S.bayErr = false; }
+      else S.bayErr = true;
+    } catch (e) { S.bayErr = true; }
+    render();
+  }
+  // gate of one flight: flight number must match and the time must be the same flight (within 12 hours)
+  function bayFor(flight, ref, src) {
+    src = src || S.bay;
+    if (!flight || !ref || !src || nowS() - (src.t || 0) > 6 * 3600) return "";
+    let best = "", bestD = 12 * 3600 + 1;
+    for (const [f, ts, gate] of src.rows || []) {
+      if (f !== flight) continue;
+      const d = Math.abs(ts - ref);
+      if (d < bestD) { bestD = d; best = gate; }
+    }
+    return best || "";
+  }
+  // departures: gate of that flight. arrivals: gate of the same aircraft's next departure from Delhi (where it stands).
+  // Bay for a departure = the airport's gate. Bay for an arrival = the bay of the SAME aircraft's next departure from this
+  // airport, only when that departure is within 6 hours of the arrival (the aircraft stays parked on the same bay).
+  function makeBay(dep, src, err, code) {
+    const fn = (r, kind) => {
+      if (kind === "dep") return bayFor(r.flight, r.ref, src);
+      if (!r.reg || !r.ref) return "";
+      const lim = r.ref + 6 * 3600;
+      // the aircraft's next departure: first from the table, then from the whole saved schedule
+      let next = dep.filter((d) => d.reg === r.reg && d.ref > r.ref).sort((a, b) => a.ref - b.ref)[0];
+      if (!next) {
+        const fl = ((S.sched[r.reg] || {}).flights || []).filter((f) => f.origin === code && f.sd > r.ref &&
+          !String(f.text || "").toLowerCase().includes("cancel")).sort((a, b) => a.sd - b.sd)[0];
+        if (fl) next = { flight: fl.flight, ref: fl.sd };
+      }
+      return next && next.ref <= lim ? bayFor(next.flight, next.ref, src) : "";
+    };
+    fn.err = !!err;
+    return fn;
+  }
+  // Mumbai bay list. Mumbai's site is asked one flight at a time, so only our departures that have not left yet are asked.
+  async function loadBayBom() {
+    if (!S.settings.stations.some((s) => s.code === "BOM")) return;
+    try {
+      const { dep } = board("BOM");
+      const iso = (sec) => new Date((sec + 19800) * 1000).toISOString().slice(0, 10);
+      const ask = dep.filter((r) => !r.done && r.flight && r.ref).sort((a, b) => a.ref - b.ref).slice(0, 14);
+      if (!ask.length) { S.bayBomErr = false; return; }
+      const j = await api("baybom?f=" + encodeURIComponent(ask.map((r) => r.flight + "@" + iso(r.ref)).join(",")));
+      if (j.ok && Array.isArray(j.rows)) {
+        const keep = (S.bayBom.rows || []).filter((x) => !ask.some((r) => r.flight === x[0]));   // new answers replace the old ones
+        S.bayBom = { t: nowS(), rows: keep.concat(j.rows) }; store.set("bayBom", S.bayBom); S.bayBomErr = false;
+      } else S.bayBomErr = true;
+    } catch (e) { S.bayBomErr = true; }
+    render();
+  }
+
   async function refreshData() {
     if (S.loading) return;
     S.loading = true;
@@ -113,6 +175,8 @@
     store.set("sched", S.sched); store.set("pos", S.pos); store.set("lastUpdate", S.lastUpdate);
     S.loading = false;
     render();
+    loadBay();                                  // Delhi gate list
+    loadBayBom();                               // Mumbai bay list
     crossCheck();
   }
 
@@ -220,13 +284,7 @@
     const t = timing(r.delay);
     if (r.state === "Landing" || r.state === "Departing") return [[r.state, "s-info"], [t, ""]];
     if (r.done) return [[r.state + (r.confirmed ? "" : "*"), ""], [t, ""]];
-    let lines = [[t, ""]];
-    const mins = r.expT ? (r.expT - nowS()) / 60 : null;
-    if (mins != null) {
-      if (kind === "arr") { if (mins <= 0) lines.push(["Due now", "s-info"]); else if (mins <= 1440) lines.push(["in " + niceDur(mins), "s-info"]); }
-      else { if (t === "On time") lines = []; lines.push([mins <= 0 ? "Due now" : niceDur(mins) + " left", "s-info"]); }
-    }
-    return lines;
+    return [[t, ""]];                                   // only the status: on time / late (no time left)
   }
   function shareText(r, kind, place) {
     const t = r.exp || r.sched, d = r.delay;
@@ -237,7 +295,7 @@
   const wa = (text) => "https://wa.me/?text=" + encodeURIComponent(text);
 
   // ------------------------------------------------------------------ html pieces
-  function nextCards(arr, dep, place) {
+  function nextCards(arr, dep, place, bay) {
     const now = nowS();
     const pick = (rows) => rows.filter((r) => !r.done && r.expT && r.expT >= now - 600).sort((a, b) => a.expT - b.expT)[0];
     const card = (r, kind) => {
@@ -246,17 +304,62 @@
       if (!r) return `<div class="nm ${kind}"><div class="l"><span class="d"></span>${label}</div><div class="r2">None in this time window</div></div>`;
       const mins = (r.expT - now) / 60;
       const colour = r.delay > 60 ? "#ff453a" : (r.delay > 15 ? "#ff9f0a" : "#30d158");
-      return `<div class="nm ${kind}"><div class="l"><span class="d"></span>${label}</div><div class="r1"><span class="rg">${esc(r.reg)}</span>` +
+      return `<div class="nm ${kind}"><div class="l"><span class="d"></span>${label}</div><div class="r1"><span class="rg" style="white-space:nowrap">${esc(r.reg)}` +
+        (bay ? ` <span style="color:#ff453a;font-size:10.5px;margin-left:2px;white-space:nowrap">Bay ${esc(bay(r, kind) || "--")}</span>` : "") + `</span>` +
         `<a class="w" target="_blank" rel="noopener" href="${wa(shareText(r, kind, place))}">Share</a></div>` +
+        `<div class="sec2">${esc(kind === "arr" ? cityName(r.from) + " to " + place : place + " to " + cityName(r.to))}</div>` +
         `<div class="r2">${mins <= 0 ? "Due now" : niceDur(mins)} · <span style="color:${colour}">${timing(r.delay)}</span> · ${r.exp || r.sched}</div></div>`;
     };
     return `<div class="nx">${card(pick(arr), "arr")}${card(pick(dep), "dep")}</div>`;
   }
-  function table(rows, kind, title, place) {
+  // Arrivals table: no Date column (the date is shown once under the title), Bay as a badge, Status as a small pill,
+  // and a thin progress line under each row with a straight plane.
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const dayLabel = (sec) => WD[ist(sec).getUTCDay()] + ", " + pad(ist(sec).getUTCDate()) + " " + MON[ist(sec).getUTCMonth()];
+  function pillFor(r) {
+    if (r.state === "Cancelled" || r.state === "Diverted") return [r.state, "bad"];
+    if (r.state === "Landing") return ["Landing", "info"];
+    if (r.done) return ["Landed", "done"];
+    const t = timing(r.delay);
+    return [t, /early/.test(t) ? "info" : (/late/.test(t) ? "warn" : "good")];
+  }
+  function arrTable(h, rows, place, bay) {
+    const now = nowS();
+    const day = (r) => dayLabel(r.ref || now);
+    let cur = day(rows[0]);
+    h += `<div class="adate">${esc(cur)}</div>`;
+    h += `<table class="xl arrx${bay ? " withbay" : " nobay"}"><colgroup><col class="c-ac"><col class="c-fl"><col class="c-pl"><col class="c-t"><col class="c-t">${bay ? '<col class="c-bay">' : ""}<col class="c-st"></colgroup>` +
+      `<thead><tr><th>Aircraft</th><th>Flight</th><th>From</th><th>Sched</th><th>Actual</th>${bay ? "<th>Bay</th>" : ""}<th>Status</th></tr></thead><tbody>`;
+    const cols = bay ? 7 : 6;
+    for (const r of rows) {
+      if (day(r) !== cur) { cur = day(r); h += `<tr class="adrow"><td colspan="${cols}">${esc(cur)}</td></tr>`; }
+      const exp = r.exp && r.exp !== r.sched ? r.exp : (!r.exp ? "--" : r.exp);
+      const mins = r.expT ? (r.expT - now) / 60 : null;
+      const urgent = !r.done && mins != null && mins >= -10 && mins <= 15;
+      const schedCell = urgent && exp === "--" ? `<span class="blink">${r.sched}</span>` : r.sched;
+      const expCell = urgent && exp !== "--" ? `<span class="blink">${exp}</span>` : exp;
+      const b = bay ? (bay(r, "arr") || "") : "";
+      const [pt, pc] = pillFor(r);
+      const p = r.pct || 0;
+      h += `<tr class="main"><td class="reg"><a target="_blank" rel="noopener" href="${wa(shareText(r, "arr", place))}">${esc(r.reg)}</a>${r.model ? `<div class="ty">${esc(r.model)}</div>` : ""}</td>` +
+        `<td>${esc(r.flight)}</td><td><b>${esc(r.from)}</b></td><td>${schedCell}</td><td>${expCell}</td>` +
+        (bay ? `<td class="bay">${b ? `<span class="bb">${esc(b)}</span>` : "--"}</td>` : "") +
+        `<td class="stc"><span class="pill ${pc}">${esc(pt)}${r.done && !r.confirmed ? "*" : ""}</span></td></tr>` +
+        `<tr class="trkrow"><td colspan="${cols}"><div class="trk"><div class="ln"><div class="dn" style="width:${p}%"></div>` +
+        `<div class="pl" style="left:${Math.min(Math.max(p, 3), 96)}%"><span>✈️</span></div></div></div></td></tr>`;
+    }
+    h += `</tbody></table></div>`;
+    let note = "Orange line shows how far the aircraft has flown · Tap an aircraft name to share it on WhatsApp";
+    if (bay) note += " · Bay (red) = bay of its next departure within 6 hours" + (bay.err ? " · The airport bay list is not answering now" : "");
+    if (rows.some((r) => r.state && !r.confirmed)) note += " · Landing / Departing = time has passed, waiting for the next update to confirm";
+    return h + `<div class="note">${esc(note)}</div>`;
+  }
+  function table(rows, kind, title, place, bay) {
     let h = `<div class="box ${kind}"><div class="bh">${esc(title)}</div>`;
     if (!rows.length) return h + `<div class="empty">No flights of our aircraft in this time window.</div></div>`;
-    h += `<table class="xl"><colgroup><col class="c-ac"><col class="c-fl"><col class="c-pl"><col class="c-dt"><col class="c-t"><col class="c-t"><col class="c-st"></colgroup>` +
-      `<thead><tr><th>Aircraft</th><th>Flight</th><th>${kind === "arr" ? "From" : "To"}</th><th>Date</th><th>Sched</th><th>Actual</th><th>Status</th></tr></thead><tbody>`;
+    if (kind === "arr") return arrTable(h, rows, place, bay);
+    h += `<table class="xl${bay ? " withbay" : ""}"><colgroup><col class="c-ac"><col class="c-fl"><col class="c-pl"><col class="c-dt"><col class="c-t"><col class="c-t">${bay ? '<col class="c-bay">' : ""}<col class="c-st"></colgroup>` +
+      `<thead><tr><th>Aircraft</th><th>Flight</th><th>${kind === "arr" ? "From" : "To"}</th><th>Date</th><th>Sched</th><th>Actual</th>${bay ? "<th>Bay</th>" : ""}<th>Status</th></tr></thead><tbody>`;
     const now = nowS();
     for (const r of rows) {
       const other = kind === "arr" ? r.from : r.to;
@@ -268,7 +371,7 @@
       const schedCell = urgent && exp === "--" ? `<span class="blink">${r.sched}</span>` : r.sched;
       let expCell = urgent && exp !== "--" ? `<span class="blink">${exp}</span>` : exp;
       h += `<tr class="${kind === "arr" ? "main" : ""}"><td class="reg"><a target="_blank" rel="noopener" href="${wa(shareText(r, kind, place))}">${esc(r.reg)}</a>${r.model ? `<div class="ty">${esc(r.model)}</div>` : ""}</td>` +
-        `<td>${esc(r.flight)}</td><td><b>${esc(other)}</b></td><td>${esc(r.date)}</td><td>${schedCell}</td><td>${expCell}</td><td class="stc">${lines}</td></tr>`;
+        `<td>${esc(r.flight)}</td><td><b>${esc(other)}</b></td><td>${esc(r.date)}</td><td>${schedCell}</td><td>${expCell}</td>${bay ? `<td class="bay">${esc(bay(r, kind) || "--")}</td>` : ""}<td class="stc">${lines}</td></tr>`;
       if (kind === "arr") {
         const p = r.pct || 0;
         h += `<tr class="trkrow"><td colspan="7"><div class="trk"><span class="ta">${esc(other)}</span><div class="ln">` +
@@ -278,6 +381,7 @@
     }
     h += `</tbody></table></div>`;
     let note = (kind === "arr" ? "Orange line shows how far the aircraft has flown · " : "") + "Tap an aircraft name to share it on WhatsApp";
+    if (bay) note += " · Bay (red) = where the aircraft departs from" + (bay.err ? " · The airport bay list is not answering now" : "");
     if (rows.some((r) => r.state && !r.confirmed)) note += " · Landing / Departing = time has passed, waiting for the next update to confirm";
     return h + `<div class="note">${esc(note)}</div>`;
   }
@@ -430,10 +534,12 @@
     if (cur.key === "FLEET") return renderFleet();
     const station = cur.key, place = stationName(station);
     const { arr, dep } = board(station);
+    // Bay: Delhi uses the Delhi airport list, Mumbai the Mumbai airport list. Other bases have none.
+    const bayFn = station === "DEL" ? makeBay(dep, S.bay, S.bayErr, "DEL") : (station === "BOM" ? makeBay(dep, S.bayBom, S.bayBomErr, "BOM") : null);
     const hasData = Object.keys(S.sched).length > 0;
     $("topbody").innerHTML = !hasData ? `<div class="loading">Loading flights…</div>` :
-      typeButtons(station) + nextCards(arr, dep, place) + table(arr, "arr", `🛬 Arrivals to ${place}${S.type !== "ALL" ? " · " + S.type : ""}`, place) +
-      `<div style="height:10px"></div>` + table(dep, "dep", `🛫 Departures from ${place}${S.type !== "ALL" ? " · " + S.type : ""}`, place);
+      typeButtons(station) + nextCards(arr, dep, place, bayFn) + table(arr, "arr", `🛬 Arrivals to ${place}${S.type !== "ALL" ? " · " + S.type : ""}`, place, bayFn) +
+      `<div style="height:10px"></div>` + table(dep, "dep", `🛫 Departures from ${place}${S.type !== "ALL" ? " · " + S.type : ""}`, place, bayFn);
 
     const now = nowS();
     const d0 = S.nextDay[station] ? dayStart(now) + 86400 : dayStart(now);
@@ -476,7 +582,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 9 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 10 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

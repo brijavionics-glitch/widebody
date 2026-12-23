@@ -245,3 +245,36 @@ body.night .chgt table { color: #e5e9f0; }
 body.night .chgt th { background: #18233a; color: #8fb6e0; }
 body.night .chgt td { border-color: #1c2a42; }
 body.night .chgt td .s { color: #9aa7bd; }
+
+/* bay column (departures) */
+table.xl.withbay .c-ac { width: 17%; } table.xl.withbay .c-fl { width: 13%; } table.xl.withbay .c-pl { width: 9%; }
+table.xl.withbay .c-dt { width: 11%; } table.xl.withbay .c-t { width: 11%; } table.xl.withbay .c-bay { width: 10%; } table.xl.withbay .c-st { width: 18%; }
+table.xl td.bay, #top table.xl td.bay { color: #ff453a; font-weight: 800; }
+
+/* ===== Arrivals table: clean one-line rows, bay badge, status pill, thin progress line ===== */
+.adate { color: #8e8e93; font-size: 12px; font-weight: 800; padding: 6px 10px 4px; }
+#top .adate { color: #8fa0bf; }
+.adrow td { color: #8fa0bf !important; font-size: 11px; font-weight: 800; padding: 6px 3px 2px !important; border-bottom: none !important; }
+table.arrx td, table.arrx th { white-space: nowrap; overflow: hidden; text-overflow: clip; letter-spacing: 0; }
+table.arrx .c-ac { width: 18%; } table.arrx .c-fl { width: 15%; } table.arrx .c-pl { width: 8%; }
+table.arrx .c-t { width: 11%; } table.arrx .c-bay { width: 10%; } table.arrx .c-st { width: 27%; }
+table.arrx.nobay .c-ac { width: 20%; } table.arrx.nobay .c-fl { width: 16%; } table.arrx.nobay .c-pl { width: 10%; }
+table.arrx.nobay .c-t { width: 14%; } table.arrx.nobay .c-st { width: 26%; }
+table.arrx td.bay { color: #ff453a; }
+.bb { display: inline-block; background: rgba(255,69,58,.18); color: #ff453a; border-radius: 5px; padding: 1px 5px; font-size: 10.5px; font-weight: 800; }
+td.stc .pill { display: inline-block; white-space: nowrap; border-radius: 999px; padding: 2px 8px; font-size: 10.5px; font-weight: 800; }
+.pill.done { background: rgba(142,142,147,.25); color: #d1d1d6; }
+.pill.info { background: rgba(10,132,255,.2); color: #6ea8ff; }
+.pill.good { background: rgba(48,209,88,.18); color: #30d158; }
+.pill.warn { background: rgba(255,159,10,.2); color: #ff9f0a; }
+.pill.bad { background: rgba(255,69,58,.2); color: #ff453a; }
+table.arrx tr.trkrow td { padding: 0 3px 6px !important; }
+table.arrx .trk { display: block; }
+table.arrx .trk .ln { height: 14px; }
+table.arrx .trk .ln:before { top: 6px; height: 3px; }
+table.arrx .trk .dn { top: 6px; height: 3px; }
+table.arrx .trk .pl { top: 0; }
+table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-block; transform: rotate(45deg); }
+/* next arrival / departure: the sector line, bold white */
+.nm .sec2 { font-size: 11.5px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0 2px; }
+#top .nm .sec2 { color: #fff; }

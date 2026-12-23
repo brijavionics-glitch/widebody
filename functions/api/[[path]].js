@@ -70,6 +70,107 @@ function fmtReg(v) {
   return s;
 }
 
+const DIAL_BASE = "https://www.newdelhiairport.in/dial-api/flight-info/flight/departure?Terminal=&search=&loadMore=true&FltWay=";
+const DIAL_HEADERS = Object.assign({}, UA, {
+  "Referer": "https://www.newdelhiairport.in/live-flight-information/",
+  "Accept-Language": "en-IN,en;q=0.9",
+});
+async function delhiBays(ctx) {
+  const out = new Map();           // flight number + time, so the same flight is listed only once
+  const rows = [];
+  const status = { I: false, D: false };
+  for (const way of ["I", "D"]) {     // I = international (checked first), D = domestic
+    try {
+      const { data } = await cachedFetch(ctx, DIAL_BASE + way, 540, DIAL_HEADERS);   // shared for 9 minutes
+      if (!Array.isArray(data)) throw new Error("not a list");
+      status[way] = true;
+      for (const r of data) {
+        const gate = String((r && r.GATE_BELT) || "").trim().toUpperCase();
+        const flight = fmtFlight(r && r.FLIGHTNUMBER);
+        const day = String((r && (r.FLIGHTDATE || r.FDATE)) || "").slice(0, 10);
+        const tm = String((r && r.SCHEDULED_TIME) || "").trim();
+        if (!flight || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{1,2}:\d{2}$/.test(tm)) continue;
+        const ts = Math.round(Date.parse(day + "T" + tm.padStart(5, "0") + ":00+05:30") / 1000);
+        if (!isFinite(ts)) continue;
+        const key = flight + "|" + ts;
+        if (out.has(key)) continue;                       // international already has it: keep that one
+        out.set(key, 1);
+        rows.push([flight, ts, /[A-Z0-9]/.test(gate) ? gate : "", String((r && r.terminal) || "")]);   // "-" and "__" mean no gate yet
+      }
+    } catch (e) { /* this list did not answer: the other one may still work */ }
+  }
+  return { ok: status.I || status.D, intl: status.I, dom: status.D, rows };
+}
+
+// Mumbai airport (CSMIA) departures, free and public. The site is searched one flight number at a time
+// (the app gives the flight numbers and dates), so only a few small answers are needed.
+// Mumbai gate -> parking bay number (given by Brij). Every Mumbai bay is shown with a V in front (V17, V22 ...).
+// A gate that is not in this list is shown as V + the gate number.
+const BOM_GATE_TO_BAY = { "77": "10", "76": "11", "75": "12", "74": "13", "73": "14", "72": "15", "71": "16",
+  "70": "17", "70A": "17", "70B": "17", "53": "22" };
+const BOM_URL = "https://csmia-mumbai.adaniairports.com/api/sitecore/FlightStatus/Search";
+const BOM_SOURCE = "{A2727810-F569-400C-A80A-91967CCC6366}";     // the id of the flight list on that site
+const BOM_HEADERS = Object.assign({}, UA, {
+  "Content-Type": "application/json",
+  "X-Requested-With": "XMLHttpRequest",
+  "Referer": "https://csmia-mumbai.adaniairports.com/en/flight-status",
+  "Origin": "https://csmia-mumbai.adaniairports.com",
+});
+const decodeHtml = (t) => String(t).replace(/<[^>]+>/g, "|").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+// Reads the rows of the answer (it is a piece of HTML): time, flight number, terminal, gate.
+function parseBomRows(html, day) {
+  const out = [];
+  for (const blk of String(html || "").split('<div class="flightListRow">').slice(1)) {
+    const parts = decodeHtml(blk).split("|").map((x) => x.trim()).filter(Boolean);
+    const tm = (parts[0] || "").match(/^(\d{1,2}):(\d{2})$/);
+    const fi = parts.indexOf("Flight No");
+    const flight = fmtFlight(fi >= 0 ? parts[fi + 1] : "");
+    if (!tm || !flight) continue;
+    const ti = parts.indexOf("Terminal");
+    const gi = parts.indexOf("Gate");
+    const gate = gi >= 0 ? String(parts[gi + 1] || "").trim().toUpperCase() : "";
+    const ts = Math.round(Date.parse(day + "T" + tm[1].padStart(2, "0") + ":" + tm[2] + ":00+05:30") / 1000);
+    if (!isFinite(ts)) continue;
+    out.push([flight, ts, /^[A-Z0-9]{1,5}$/.test(gate) && /[0-9]/.test(gate) ? "V" + (BOM_GATE_TO_BAY[gate] || gate) : "", ti >= 0 ? String(parts[ti + 1] || "") : ""]);
+  }
+  return out;
+}
+// One flight number on one day. The answer is kept for 9 minutes so everyone shares it.
+async function bomOne(ctx, flight, day) {
+  const cache = caches.default;
+  const key = new Request("https://tailtrack-cache/bom/" + flight + "/" + day);
+  const hit = await cache.match(key);
+  if (hit) return await hit.json();
+  let last;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(BOM_URL, { method: "POST", headers: BOM_HEADERS, signal: AbortSignal.timeout(9000), cf: { cacheTtl: 0 },
+        body: JSON.stringify({ Terminal: "", Date: day + "T00:00:00", SearchText: flight, PageNumber: "1", IsLoadMore: false,
+          TabName: "D", timeslot: null, DataSourceId: BOM_SOURCE, ServiceType: "Passenger" }) });
+      if (!r.ok) throw new Error("status " + r.status);
+      const data = await r.json();
+      if (!data || typeof data.FlightHtml !== "string") throw new Error("not the flight list");
+      const rows = parseBomRows(data.FlightHtml, day).filter((x) => x[0] === flight);
+      ctx.waitUntil(cache.put(key, new Response(JSON.stringify(rows), { headers: { "cache-control": "public, max-age=540" } })));
+      return rows;
+    } catch (e) { last = e; if (attempt === 0) await sleep(500); }
+  }
+  throw last || new Error("failed");
+}
+// items: "AI2556@2026-12-22,AI2558@2026-12-23" (flight number @ India date of the departure)
+async function mumbaiBays(ctx, items) {
+  const list = [];
+  for (const it of String(items || "").split(",").slice(0, 14)) {
+    const m = it.trim().toUpperCase().match(/^([A-Z0-9]{2}\d{1,4}[A-Z]?)@(\d{4}-\d{2}-\d{2})$/);
+    if (m) list.push([m[1], m[2]]);
+  }
+  const rows = []; let ok = 0, failed = 0;
+  await Promise.all(list.map(async ([f, d]) => {
+    try { rows.push(...await bomOne(ctx, f, d)); ok++; } catch (e) { failed++; }
+  }));
+  return { ok: list.length === 0 || ok > 0, asked: list.length, answered: ok, failed, rows };
+}
+
 // Flightradar24 flight list, made small and simple for the phone.
 async function fr24(ctx, by, q) {
   const url = "https://api.flightradar24.com/common/v1/flight/list.json?query=" +
@@ -255,6 +356,14 @@ export async function onRequest(context) {
         }
       }));
       return json({ ac, health }, 200, 60);
+    }
+    if (path === "bay") {              // Delhi gate (bay) list from the Delhi airport website
+      try { const b = await delhiBays(context); return json({ ok: b.ok, intl: b.intl, dom: b.dom, rows: b.rows }, 200, 120); }
+      catch (e) { return json({ ok: false, rows: [], error: String(e.message || e) }, 200); }
+    }
+    if (path === "baybom") {           // Mumbai bay list (from the Mumbai airport website), only for the flights the app asks about
+      try { const b = await mumbaiBays(context, q.get("f")); return json({ ok: b.ok, asked: b.asked, answered: b.answered, rows: b.rows }, 200, 120); }
+      catch (e) { return json({ ok: false, rows: [], error: String(e.message || e) }, 200); }
     }
     if (path === "adsb") {
       const reg = fmtReg(q.get("reg"));
