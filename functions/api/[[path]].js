@@ -399,6 +399,7 @@ export async function onRequest(context) {
       if (hit) return new Response(hit.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       const now = Math.floor(Date.now() / 1000);
       const out = { ok: true, code, arr: [], dep: [], pagesOk: 0, pagesFail: 0 };
+      const modeFail = { arrivals: 0, departures: 0 };
       for (const mode of ["arrivals", "departures"]) {
         const start = now + from * 3600, end = now + to * 3600;
         for (let page = 1; page <= 14; page++) {
@@ -407,11 +408,12 @@ export async function onRequest(context) {
             "&plugin-setting[schedule][timestamp]=" + start + "&page=" + page + "&limit=100";
           let data;
           try {
-            const r = await fetch(url, { headers: UA });
+            let r = await fetch(url, { headers: UA });
+            if (!r.ok) { await sleep(700); r = await fetch(url, { headers: UA }); }     // one more try, a little later
             if (!r.ok) throw new Error("status " + r.status);
             data = await r.json();
             out.pagesOk++;
-          } catch (e) { out.pagesFail++; await sleep(500); continue; }
+          } catch (e) { out.pagesFail++; modeFail[mode]++; await sleep(500); continue; }
           const sch = ((((data.result || {}).response || {}).airport || {}).pluginData || {}).schedule || {};
           const block = sch[mode] || {};
           const rows = block.data || [];
@@ -438,7 +440,28 @@ export async function onRequest(context) {
           await sleep(120);
         }
       }
+      // The last good list of this airport is kept in the database. If some pages did not come (Flightradar24 refuses now and then),
+      // the flights we already knew are kept, so a list never goes half empty.
+      const apKey = "ap_" + code;
+      let saved = null;
+      try { saved = await getKV(env, apKey, null); } catch (e) { saved = null; }
+      const keep = (f) => Math.max(f.sd || 0, f.sa || 0) > now - 24 * 3600;
+      const fill = (list, old) => {
+        const have = new Set(list.map((f) => f.flight + "|" + (f.sd || f.sa)));
+        for (const f of old || []) if (keep(f) && !have.has(f.flight + "|" + (f.sd || f.sa))) list.push(f);
+        list.sort((x, y) => (x.sd || x.sa) - (y.sd || y.sa));
+      };
+      if (saved) {
+        if (modeFail.arrivals) { fill(out.arr, saved.arr); out.partial = true; }
+        if (modeFail.departures) { fill(out.dep, saved.dep); out.partial = true; }
+      }
       out.ok = out.pagesOk > 0;
+      if (out.ok) {
+        const bothOk = !modeFail.arrivals && !modeFail.departures;
+        if (bothOk || saved) context.waitUntil(setKV(env, apKey, { arr: out.arr, dep: out.dep, t: now }).catch(() => {}));
+      } else if (saved) {                           // nothing came: show the last good list, then add what the backup sees flying
+        out.arr = (saved.arr || []).filter(keep); out.dep = (saved.dep || []).filter(keep); out.stale = true;
+      }
       if (!out.ok && AIRPORTS[code]) {              // Flightradar24 did not answer: use the free backup sources
         try {
           const [lat, lon] = AIRPORTS[code];
@@ -448,16 +471,17 @@ export async function onRequest(context) {
           const regs = [...new Set((data.ac || data.aircraft || []).filter((a) => fleet.includes(fmtReg(a.r || "")) && a.alt_baro !== "ground")
             .map((a) => fmtReg(a.r)))].slice(0, 8);
           const found = await Promise.all(regs.map((r) => backupFlight(context, r).catch(() => null)));
+          const put = (list, f) => { const i = list.findIndex((x) => x.flight === f.flight && x.reg === f.reg && Math.abs((x.sd || x.sa) - (f.sd || f.sa)) < 6 * 3600); if (i >= 0) list[i] = f; else list.push(f); };
           for (const f of found) {
             if (!f) continue;
-            if (f.dest === code) out.arr.push(f);
-            if (f.origin === code) out.dep.push(f);
+            if (f.dest === code) put(out.arr, f);
+            if (f.origin === code) put(out.dep, f);
           }
           out.ok = true; out.backup = true;
         } catch (e) { /* stays failed */ }
       }
       const body = JSON.stringify(out);
-      if (out.ok) context.waitUntil(caches.default.put(key, new Response(body, { headers: { "cache-control": "public, max-age=180" } })));
+      if (out.ok && !out.partial && !out.backup) context.waitUntil(caches.default.put(key, new Response(body, { headers: { "cache-control": "public, max-age=180" } })));
       return new Response(body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     if (path === "fr24batch") {        // up to 10 registrations or flights in one call
