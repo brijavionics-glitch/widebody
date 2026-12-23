@@ -163,6 +163,7 @@
     S.loading = false; renderStatus(); render();
   }
   async function refreshInner() {
+    api("changes").then((j) => { if (j && Array.isArray(j.changes)) { S.chg = j.changes; render(); } }).catch(() => {});
     // one list per airport (all arrivals and departures), then pick out our aircraft
     const ahead = Object.values(S.nextDay).some(Boolean) ? 50 : 26;
     const byReg = {};
@@ -508,10 +509,42 @@
   }
 
   // ------------------------------------------------------------------ aircraft changes
+  // changes saved by the server (found every 10 minutes, even when no phone is open)
+  function serverChanges(station) {
+    const out = [];
+    for (const e of S.chg || []) {
+      for (const [kind, mine, ref, other] of [["DEP", e.origin === station, e.sd, e.dest], ["ARR", e.dest === station, e.sa, e.origin]]) {
+        if (mine && ref) out.push({ station, kind, flight: e.flight, oldReg: e.old, newReg: e.neu, other, sched: hhmm(ref), day: dmy(ref), ref, when: e.at });
+      }
+    }
+    return out;
+  }
+  // one row per flight: the first old aircraft and the latest new one. The server's answer wins over the phone's own.
+  function oneRowPerFlight(local, server) {
+    const rows = [];
+    const same = (a, b) => a.kind === b.kind && a.flight === b.flight && Math.abs((a.ref || 0) - (b.ref || 0)) < 6 * 3600;
+    for (const c of local.slice().sort((a, b) => a.when - b.when)) {
+      const r = rows.find((x) => same(x, c));
+      if (r) Object.assign(r, c, { oldReg: r.oldReg }); else rows.push(Object.assign({}, c));
+    }
+    for (const c of server) {
+      const r = rows.find((x) => same(x, c));
+      if (r) Object.assign(r, c); else rows.push(c);
+    }
+    return rows.filter((c) => c.oldReg !== c.newReg);
+  }
+  // shown only from 3 hours before the flight (departure, or landing for arrivals) until it has gone
+  function changeShown(c) {
+    if (changeFlightOver(c)) return false;
+    const [f] = changeFlight(c);
+    const t = (f && (c.kind === "DEP" ? f.ed || f.sd : f.ea || f.sa)) || changeTime(c);
+    return t - nowS() <= 3 * 3600;
+  }
   function changesFor(station) {
-    const all = store.get("changes", []).filter((c) => c.when > nowS() - 86400);
+    const all = store.get("changes", []).filter((c) => c.when > nowS() - 2 * 86400);
     store.set("changes", all);
-    return all.filter((c) => c.station === station);
+    return oneRowPerFlight(all.filter((c) => c.station === station), serverChanges(station))
+      .sort((a, b) => (a.ref || 0) - (b.ref || 0));
   }
   function addChange(station, kind, flight, oldReg, newReg, other, sched, day, ref) {
     const all = store.get("changes", []);
@@ -611,20 +644,13 @@
     if (!ref) return true;
     return kind === "DEP" ? ref - now <= 1800 : now > ref;
   }
-  // the box on top starts 2.5 hours before a departure
-  function changeOnTop(c) {
-    if (changeFlightOver(c)) return false;
-    if (c.kind !== "DEP") return true;
-    const [f] = changeFlight(c);
-    return ((f && (f.ed || f.sd)) || changeTime(c)) - nowS() <= 9000;
-  }
   // box under the title when an aircraft has been changed (no sound; only the 🚨 slowly blinks)
   function renderChangeBanner() {
     const el = $("chgbanner"); if (!el) return;
     const cur = currentPage();
     if (cur.key === "FLEET") { el.innerHTML = ""; return; }              // each base shows only its own changes, on its own page
     const list = changesFor(cur.key)
-      .filter(changeOnTop)                                               // departures: from 2.5 h until 30 min before; arrivals: until landed
+      .filter(changeShown)
       .sort((a, b) => (a.ref || 0) - (b.ref || 0));                     // earliest flight first
     if (!list.length) { el.innerHTML = ""; return; }
     const short = (r) => String(r || "").replace(/^VT-/, "");
@@ -664,7 +690,7 @@
     const all = board(station, [d0 - 86400, d0 + 2 * 86400]);
     const pairs = groundPairs(all.arr, all.dep);
     const showing = S.nextDay[station] ? "Next day · " + dmy(d0) : (istHour(now) >= 18 ? "Today + early morning till 07:00" : "Today till midnight");
-    const ch = changesFor(station).filter((c) => !changeFlightOver(c));
+    const ch = changesFor(station).filter(changeShown);
     $("lightbody").innerHTML =
       `<h2 class="sec">🛬 Aircraft on ground · ${dmy(d0)}</h2>` + groundList(pairs, d0) +
       `<div class="dayrow"><span>Showing: ${showing}</span><button class="btn red" id="nextday">${S.nextDay[station] ? "Back to today" : "Next day ›"}</button></div>` +
@@ -700,7 +726,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 20 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 21 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

@@ -665,6 +665,41 @@ export async function onRequest(context) {
       } catch (e) { return json({ results: [] }); }
     }
 
+    // ----- aircraft changes, found by the server every 10 minutes (the Tailtrack timer calls changes/run) -----
+    if (path === "changes") return json({ changes: Object.values(await getKV(env, "chg_list", {})) });
+    if (path === "changes/run") {
+      const now = Math.floor(Date.now() / 1000);
+      if (now - (Number(await getKV(env, "chg_last", 0)) || 0) < 300) return json({ skipped: true });
+      await setKV(env, "chg_last", now);
+      const st = await getKV(env, "settings", null) || { stations: DEFAULT_STATIONS, regs: DEFAULT_REGS };
+      const owners = await getKV(env, "chg_owner", {}), list = await getKV(env, "chg_list", {});
+      const latest = {};
+      for (const s of st.stations) {
+        const u = new URL(`/api/airport?code=${s.code}&from=-12&to=36`, url);
+        let j = null;
+        try { j = await (await onRequest({ request: new Request(u), env, waitUntil: (p) => context.waitUntil(p) })).json(); } catch (e) { continue; }
+        if (!j.ok || j.backup || j.stale) continue;                 // only trust a real list
+        for (const f of j.arr.concat(j.dep)) {
+          if (!f.flight || !f.sd || !st.regs.includes(f.reg) || f.sd < now - 12 * 3600 || f.sd > now + 36 * 3600) continue;
+          latest[`${f.flight}|${f.sd}`] = f;
+        }
+      }
+      for (const [k, f] of Object.entries(latest)) {
+        const was = owners[k];
+        if (was && was.reg !== f.reg) {
+          const prev = list[k], old = prev ? prev.old : was.reg;
+          if (old === f.reg) delete list[k];
+          else list[k] = { flight: f.flight, origin: f.origin, dest: f.dest, sd: f.sd, sa: f.sa || 0, old, neu: f.reg, at: now };
+        }
+        owners[k] = { reg: f.reg, sd: f.sd };
+      }
+      for (const k of Object.keys(owners)) if (owners[k].sd < now - 36 * 3600) delete owners[k];
+      for (const k of Object.keys(list)) if (list[k].sd < now - 36 * 3600) delete list[k];
+      await setKV(env, "chg_owner", owners);
+      await setKV(env, "chg_list", list);
+      return json({ ok: true, flights: Object.keys(latest).length, changes: Object.keys(list).length });
+    }
+
     // ----- password check -----
     if (path === "check" && request.method === "POST") {
       const body = await request.json();
