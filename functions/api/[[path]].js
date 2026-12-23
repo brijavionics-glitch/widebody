@@ -393,14 +393,20 @@ export async function onRequest(context) {
       const from = Math.max(-24, Math.min(0, Number(q.get("from") || -12)));
       const to = Math.max(6, Math.min(52, Number(q.get("to") || 26)));
       if (code.length !== 3) return json({ error: "bad code" }, 400);
-      const bucket = Math.floor(Date.now() / 180000);           // same answer for everyone for 3 minutes
+      const bucket = Math.floor(Date.now() / 540000);           // same answer for everyone for 9 minutes (the app updates every 10)
       const key = new Request(`https://widebody-cache/airport/${code}/${from}/${to}/${bucket}`);
       const hit = await caches.default.match(key);
       if (hit) return new Response(hit.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       const now = Math.floor(Date.now() / 1000);
       const out = { ok: true, code, arr: [], dep: [], pagesOk: 0, pagesFail: 0 };
       const modeFail = { arrivals: 0, departures: 0 };
+      // Flightradar24 refusing? Then stop asking for 15 minutes. Asking again and again keeps the block going and uses up the
+      // about 50 outside requests one call may make, so that the backup below could not run any more.
+      let blockUntil = 0, inRow = 0;
+      try { blockUntil = Number(await getKV(env, "fr_block", 0)) || 0; } catch (e) { blockUntil = 0; }
+      let blocked = now < blockUntil;
       for (const mode of ["arrivals", "departures"]) {
+        if (blocked) { modeFail[mode]++; continue; }
         const start = now + from * 3600, end = now + to * 3600;
         for (let page = 1; page <= 14; page++) {
           const url = "https://api.flightradar24.com/common/v1/airport.json?code=" + code.toLowerCase() +
@@ -408,12 +414,20 @@ export async function onRequest(context) {
             "&plugin-setting[schedule][timestamp]=" + start + "&page=" + page + "&limit=100";
           let data;
           try {
-            let r = await fetch(url, { headers: UA });
-            if (!r.ok && out.pagesOk + out.pagesFail < 20) { await sleep(700); r = await fetch(url, { headers: UA }); }     // one more try (the free plan allows only about 50 outside requests)
+            const r = await fetch(url, { headers: UA });
             if (!r.ok) throw new Error("status " + r.status);
             data = await r.json();
             out.pagesOk++;
-          } catch (e) { out.pagesFail++; modeFail[mode]++; await sleep(500); continue; }
+            inRow = 0;
+          } catch (e) {
+            out.pagesFail++; modeFail[mode]++;
+            if (++inRow >= 2) {                     // twice in a row: stop, and leave it alone for a while
+              blocked = true;
+              context.waitUntil(setKV(env, "fr_block", now + 900).catch(() => {}));
+              break;
+            }
+            await sleep(500); continue;
+          }
           const sch = ((((data.result || {}).response || {}).airport || {}).pluginData || {}).schedule || {};
           const block = sch[mode] || {};
           const rows = block.data || [];
@@ -481,7 +495,7 @@ export async function onRequest(context) {
         } catch (e) { /* stays failed */ }
       }
       const body = JSON.stringify(out);
-      if (out.ok && !out.partial && !out.backup) context.waitUntil(caches.default.put(key, new Response(body, { headers: { "cache-control": "public, max-age=180" } })));
+      if (out.ok && !out.partial && !out.backup) context.waitUntil(caches.default.put(key, new Response(body, { headers: { "cache-control": "public, max-age=540" } })));
       return new Response(body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     if (path === "fr24batch") {        // up to 10 registrations or flights in one call
