@@ -124,7 +124,7 @@
   async function loadBayBom() {
     if (!S.settings.stations.some((s) => s.code === "BOM")) return;
     try {
-      const { dep } = board("BOM");
+      const { dep } = board("BOM", undefined, true);      // all aircraft types, not only the type button chosen now
       const iso = (sec) => new Date((sec + 19800) * 1000).toISOString().slice(0, 10);
       const ask = dep.filter((r) => !r.done && r.flight && r.ref).sort((a, b) => a.ref - b.ref).slice(0, 14);
       if (!ask.length) { S.bayBomErr = false; return; }
@@ -594,7 +594,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 11 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 12 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
