@@ -148,8 +148,9 @@ const b=[...document.querySelectorAll(".p input")];let sent=false;setTimeout(()=
 const val=()=>b.map(x=>x.value).join("");
 async function send(){if(sent)return;sent=true;
 try{const r=await fetch("/api/access/enter",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:val()})});
-const j=await r.json();if(j.ok){location.replace("/");return;}location.replace(j.go||"${RANDOM_SITE}");}
-catch(e){location.replace("${RANDOM_SITE}");}}
+const j=await r.json();if(j.ok){location.replace("/");return;}}
+catch(e){}
+b.forEach(x=>x.value="");sent=false;b[0].focus();}
 b.forEach((x,i)=>{x.addEventListener("input",()=>{const d=x.value.replace(/\\D/g,"");
 if(d.length>1){d.slice(0,6).split("").forEach((c,k)=>{if(b[k])b[k].value=c;});b[Math.min(d.length,6)-1].focus();}
 else{x.value=d;if(d&&b[i+1])b[i+1].focus();}if(val().length===6)send();});
@@ -170,13 +171,19 @@ export async function onRequest(context) {
 
   // ---- 1) country check: not on the list = random website
   const countries = await allowedCountries(db);
-  if (country && !countries.includes(country)) return Response.redirect(RANDOM_SITE, 302);
+  let blocked = !!(country && !countries.includes(country));
   // ---- inside India: only the allowed states and cities
   const inIndia = country === "IN";
   const myState = inIndia ? stateOf(cf.regionCode, cf.region) : "";
   const myCity = inIndia ? cityOf(cf.city) : "";
   const places = await allowedPlaces(db);
-  if ((myState || myCity) && !placeAllowed(places, myState, myCity)) return Response.redirect(RANDOM_SITE, 302);
+  if ((myState || myCity) && !placeAllowed(places, myState, myCity)) blocked = true;
+  // outside the allowed places: the code screen is shown (no website jump), but nothing opens and no code is accepted
+  if (blocked && path !== "/privacy.html") {
+    if (path.startsWith("/api/")) return json({ ok: false, error: "Not allowed" }, 401);
+    if (isPage(request, path)) return new Response(GATE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    return new Response("", { status: 403, headers: { "cache-control": "no-store" } });
+  }
 
   // the privacy page is always open (Google Play needs it)
   if (path === "/privacy.html") return context.next();
@@ -192,7 +199,7 @@ export async function onRequest(context) {
         .bind(nowS(), "pending", city, code, nowS() - CODE_MINUTES * 60).run();
       if (r && r.meta && r.meta.changes > 0) via = "code " + code;
     }
-    if (!via) return json({ ok: false, go: RANDOM_SITE });     // wrong password: random website (they can try again later)
+    if (!via) return json({ ok: false });     // wrong code: the boxes clear and they can try again
     const id = newId();
     await addDevice(db, id, via, city);
     if (via.startsWith("code ")) await db.prepare("UPDATE codes SET used_by = ? WHERE code = ?").bind(id, code).run();
