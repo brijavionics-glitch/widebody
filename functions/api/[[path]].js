@@ -436,6 +436,11 @@ function todayIST() {
   return new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 }
 
+// Only changes noticed after midnight of the flight's day count. Early flights (before 7 AM) also count from 9 PM the day before.
+function changeCounts(t, at) {
+  const day = Math.floor((t + 19800) / 86400) * 86400 - 19800;          // midnight (India) of the flight's day
+  return at >= day || (t - day < 7 * 3600 && at >= day - 3 * 3600);
+}
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -666,7 +671,10 @@ export async function onRequest(context) {
     }
 
     // ----- aircraft changes, found by the server every 10 minutes (the Tailtrack timer calls changes/run) -----
-    if (path === "changes") return json({ changes: Object.values(await getKV(env, "chg_list", {})) });
+    if (path === "changes") {          // an opened phone also starts a check, in case the timer did not
+      context.waitUntil(onRequest({ request: new Request(new URL("/api/changes/run", url)), env, waitUntil: (p) => context.waitUntil(p) }).catch(() => {}));
+      return json({ changes: Object.values(await getKV(env, "chg_list", {})) });
+    }
     if (path === "changes/run") {
       const now = Math.floor(Date.now() / 1000);
       if (now - (Number(await getKV(env, "chg_last", 0)) || 0) < 300) return json({ skipped: true });
@@ -686,7 +694,7 @@ export async function onRequest(context) {
       }
       for (const [k, f] of Object.entries(latest)) {
         const was = owners[k];
-        if (was && was.reg !== f.reg) {
+        if (was && was.reg !== f.reg && (list[k] || changeCounts(f.sd, now))) {
           const prev = list[k], old = prev ? prev.old : was.reg;
           if (old === f.reg) delete list[k];
           else list[k] = { flight: f.flight, origin: f.origin, dest: f.dest, sd: f.sd, sa: f.sa || 0, old, neu: f.reg, at: now };

@@ -509,29 +509,20 @@
   }
 
   // ------------------------------------------------------------------ aircraft changes
+  // Only changes noticed after midnight of the flight's day count. Early flights (before 7 AM) also count from 9 PM the day before.
+  function changeCounts(t, at) {
+    const day = Math.floor((t + 19800) / 86400) * 86400 - 19800;          // midnight (India) of the flight's day
+    return at >= day || (t - day < 7 * 3600 && at >= day - 3 * 3600);
+  }
   // changes saved by the server (found every 10 minutes, even when no phone is open)
   function serverChanges(station) {
     const out = [];
     for (const e of S.chg || []) {
       for (const [kind, mine, ref, other] of [["DEP", e.origin === station, e.sd, e.dest], ["ARR", e.dest === station, e.sa, e.origin]]) {
-        if (mine && ref) out.push({ station, kind, flight: e.flight, oldReg: e.old, newReg: e.neu, other, sched: hhmm(ref), day: dmy(ref), ref, when: e.at });
+        if (mine && ref && changeCounts(ref, e.at)) out.push({ station, kind, flight: e.flight, oldReg: e.old, newReg: e.neu, other, sched: hhmm(ref), day: dmy(ref), ref, when: e.at });
       }
     }
     return out;
-  }
-  // one row per flight: the first old aircraft and the latest new one. The server's answer wins over the phone's own.
-  function oneRowPerFlight(local, server) {
-    const rows = [];
-    const same = (a, b) => a.kind === b.kind && a.flight === b.flight && Math.abs((a.ref || 0) - (b.ref || 0)) < 6 * 3600;
-    for (const c of local.slice().sort((a, b) => a.when - b.when)) {
-      const r = rows.find((x) => same(x, c));
-      if (r) Object.assign(r, c, { oldReg: r.oldReg }); else rows.push(Object.assign({}, c));
-    }
-    for (const c of server) {
-      const r = rows.find((x) => same(x, c));
-      if (r) Object.assign(r, c); else rows.push(c);
-    }
-    return rows.filter((c) => c.oldReg !== c.newReg);
   }
   // shown only from 3 hours before the flight (departure, or landing for arrivals) until it has gone
   function changeShown(c) {
@@ -540,11 +531,9 @@
     const t = (f && (c.kind === "DEP" ? f.ed || f.sd : f.ea || f.sa)) || changeTime(c);
     return t - nowS() <= 3 * 3600;
   }
+  // only the server's list is shown: it knows WHEN each change happened (a phone opened late does not)
   function changesFor(station) {
-    const all = store.get("changes", []).filter((c) => c.when > nowS() - 2 * 86400);
-    store.set("changes", all);
-    return oneRowPerFlight(all.filter((c) => c.station === station), serverChanges(station))
-      .sort((a, b) => (a.ref || 0) - (b.ref || 0));
+    return serverChanges(station).sort((a, b) => a.ref - b.ref);
   }
   function addChange(station, kind, flight, oldReg, newReg, other, sched, day, ref) {
     const all = store.get("changes", []);
