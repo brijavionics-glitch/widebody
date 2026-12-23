@@ -513,7 +513,7 @@
     store.set("changes", all);
     return all.filter((c) => c.station === station);
   }
-  function addChange(station, kind, flight, oldReg, newReg, other, sched, day) {
+  function addChange(station, kind, flight, oldReg, newReg, other, sched, day, ref) {
     const all = store.get("changes", []);
     const key = [station, kind, flight, sched, day, oldReg, newReg].join("|");
     if (all.some((c) => c.key === key)) return;
@@ -521,7 +521,7 @@
     const text = kind === "DEP"
       ? `Before ${oldReg} was departing ${place} on ${flight} to ${o} at ${sched} on ${day}. Now ${newReg} is departing.`
       : `Before ${oldReg} was arriving at ${place} on ${flight} from ${o} at ${sched} on ${day}. Now ${newReg} is arriving.`;
-    all.push({ key, station, text, kind, flight, oldReg, newReg, other, sched, day, when: nowS() });
+    all.push({ key, station, text, kind, flight, oldReg, newReg, other, sched, day, ref, when: nowS() });
     store.set("changes", all);
   }
   // aircraft changes as a table: old aircraft in red (crossed out), new aircraft in green
@@ -548,7 +548,7 @@
         for (const r of rows) {
           const k = [st.code, kind, r.flight, r.ref].join("|");
           const other = kind === "ARR" ? r.from : r.to;
-          if (seen[k] && seen[k].reg && seen[k].reg !== r.reg) addChange(st.code, kind, r.flight, seen[k].reg, r.reg, other, r.sched, r.date);
+          if (seen[k] && seen[k].reg && seen[k].reg !== r.reg) addChange(st.code, kind, r.flight, seen[k].reg, r.reg, other, r.sched, r.date, r.ref);
           seen[k] = { reg: r.reg, ref: r.ref };
           if (!r.done && r.state !== "Landing" && r.state !== "Departing" && r.ref <= now + 12 * 3600) todo.push({ st: st.code, kind, r, other });
         }
@@ -579,9 +579,75 @@
     const night = m >= 17 * 60 + 30 || m < 7 * 60;
     document.body.classList.toggle("night", night);
   }
+  // When is the changed flight due? From the saved list (latest estimate), else the time noted with the change.
+  function changeTime(c) {
+    let ref = c.ref || 0;
+    if (!ref) {                                      // older entries: work it out from "13:10" and "23 Dec"
+      const m = String(c.day || "").match(/(\d{1,2}) (\w{3})/), h = String(c.sched || "").match(/(\d{1,2}):(\d{2})/);
+      const mon = m ? "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").indexOf(m[2]) : -1;
+      if (h && mon >= 0) ref = Date.UTC(new Date(c.when * 1000).getUTCFullYear(), mon, +m[1], +h[1], +h[2]) / 1000 - 19800;
+    }
+    return ref;
+  }
+  function changeFlight(c) {
+    const ref0 = changeTime(c);
+    for (const reg of [c.newReg, ...S.settings.regs]) {
+      for (const f of ((S.sched[reg] || {}).flights || [])) {
+        const ref = c.kind === "DEP" ? f.sd : f.sa;
+        if (f.flight === c.flight && ref && Math.abs(ref - ref0) <= 5400) return [f, reg];
+      }
+    }
+    return [null, ""];
+  }
+  // over = departures 30 minutes before take-off (or gone); arrivals once landed. Then it leaves the box AND the table.
+  function changeFlightOver(c) {
+    const now = nowS(), kind = c.kind === "DEP" ? "DEP" : "ARR", ref = changeTime(c);
+    const [f, reg] = changeFlight(c);
+    if (f) {
+      const [state] = liveState(f, kind, S.pos[f.reg || reg], now);
+      if (kind === "DEP") return ["Departed", "Departing", "In air", "Landed", "Cancelled", "Diverted"].includes(state) || (f.ed || f.sd) - now <= 1800;
+      return ["Landed", "Landing", "Cancelled", "Diverted"].includes(state);
+    }
+    if (!ref) return true;
+    return kind === "DEP" ? ref - now <= 1800 : now > ref;
+  }
+  // the box on top starts 2.5 hours before a departure
+  function changeOnTop(c) {
+    if (changeFlightOver(c)) return false;
+    if (c.kind !== "DEP") return true;
+    const [f] = changeFlight(c);
+    return ((f && (f.ed || f.sd)) || changeTime(c)) - nowS() <= 9000;
+  }
+  // box under the title when an aircraft has been changed (no sound; only the 🚨 slowly blinks)
+  function renderChangeBanner() {
+    const el = $("chgbanner"); if (!el) return;
+    const cur = currentPage();
+    if (cur.key === "FLEET") { el.innerHTML = ""; return; }              // each base shows only its own changes, on its own page
+    const list = changesFor(cur.key)
+      .filter(changeOnTop)                                               // departures: from 2.5 h until 30 min before; arrivals: until landed
+      .sort((a, b) => (a.ref || 0) - (b.ref || 0));                     // earliest flight first
+    if (!list.length) { el.innerHTML = ""; return; }
+    const short = (r) => String(r || "").replace(/^VT-/, "");
+    const route = (c) => c.kind === "DEP" ? [c.station, c.other] : [c.other, c.station];
+    let h = `<div class="chgb"><div class="chgt1"><span class="chgs">🚨</span> Oops! ${list.length > 1 ? list.length + " aircraft" : "Aircraft"} changed 🙈</div>`;
+    if (list.length === 1) {
+      const c = list[0], dep = c.kind === "DEP";
+      const where = dep ? `departing ${cityName(c.station)} to ${cityName(c.other)} · ${c.sched}, ${c.day}`
+                        : `coming from ${cityName(c.other)} to ${cityName(c.station)} · lands ${c.sched}, ${c.day}`;
+      h += `<div class="chgt2"><span class="chgold">${esc(c.oldReg)}</span> 😴 ➜ ${dep ? "🛫" : "🛬"} <span class="chgnew">${esc(c.newReg)}</span> 😎</div>` +
+        `<div class="chgt3">${esc(c.flight)} ${esc(where)}</div>`;
+    } else {
+      for (const c of list) {
+        const [o, d] = route(c);
+        h += `<div class="chgrow">${c.kind === "DEP" ? "🛫" : "🛬"} ${esc(c.flight)} ${esc(c.sched)} ${esc(o)}→${esc(d)} <span class="chgold">${esc(short(c.oldReg))}</span>😴➜<span class="chgnew">${esc(short(c.newReg))}</span>😎</div>`;
+      }
+    }
+    el.innerHTML = h + `</div>`;
+  }
   function render() {
     applyTheme();
     renderMenu();
+    renderChangeBanner();
     const cur = currentPage();
     if (cur.key === "FLEET") return renderFleet();
     const station = cur.key, place = stationName(station);
@@ -598,7 +664,7 @@
     const all = board(station, [d0 - 86400, d0 + 2 * 86400]);
     const pairs = groundPairs(all.arr, all.dep);
     const showing = S.nextDay[station] ? "Next day · " + dmy(d0) : (istHour(now) >= 18 ? "Today + early morning till 07:00" : "Today till midnight");
-    const ch = changesFor(station);
+    const ch = changesFor(station).filter((c) => !changeFlightOver(c));
     $("lightbody").innerHTML =
       `<h2 class="sec">🛬 Aircraft on ground · ${dmy(d0)}</h2>` + groundList(pairs, d0) +
       `<div class="dayrow"><span>Showing: ${showing}</span><button class="btn red" id="nextday">${S.nextDay[station] ? "Back to today" : "Next day ›"}</button></div>` +
@@ -634,7 +700,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 19 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 20 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
