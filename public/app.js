@@ -137,6 +137,13 @@
     render();
   }
 
+  // Flightradar24 is not answering and the backup sources gave the flight an aircraft is flying now:
+  // keep what we already knew (recent and future flights) and replace only that one flight.
+  function mergeBackup(reg, flights) {
+    const now = nowS();
+    const old = ((S.sched[reg] || {}).flights || []).filter((f) => Math.max(f.sd || 0, f.sa || 0) > now - 12 * 3600 && !flights.some((n) => n.flight === f.flight));
+    S.sched[reg] = { t: now, flights: old.concat(flights) };
+  }
   async function refreshData() {
     if (S.loading) return;
     S.loading = true;
@@ -144,14 +151,19 @@
     // one list per airport (all arrivals and departures), then pick out our aircraft
     const ahead = Object.values(S.nextDay).some(Boolean) ? 50 : 26;
     const byReg = {};
-    let okCount = 0, failCount = 0;
+    let okCount = 0, failCount = 0, bkUsed = false;
     await pool(S.settings.stations.map((x) => x.code), 2, async (code) => {
       const j = await api(`airport?code=${code}&from=-12&to=${ahead}`).catch(() => null);
       if (!j || !j.ok) { failCount++; return; }
-      okCount++;
+      if (j.backup) bkUsed = true; else okCount++;
       for (const f of j.arr.concat(j.dep)) (byReg[f.reg] = byReg[f.reg] || []).push(f);
     });
-    S.health["Flightradar24"] = okCount ? true : (failCount ? false : undefined);
+    S.health["Flightradar24"] = okCount ? true : (failCount || bkUsed ? false : undefined);
+    S.health["Backup sources"] = bkUsed ? true : undefined;
+    if (bkUsed && !okCount) {                   // Flightradar24 is not answering: only the flights seen flying now are replaced
+      for (const [reg, list] of Object.entries(byReg)) if (S.settings.regs.includes(reg) && list.length) mergeBackup(reg, list);
+      okCount = 0;
+    }
     if (okCount) {
       const t = nowS();
       for (const reg of S.settings.regs) {
@@ -582,7 +594,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 10 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 11 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

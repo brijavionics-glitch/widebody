@@ -223,6 +223,121 @@ async function adsb(ctx, reg) {
   return { seen: false, source: "", health };
 }
 
+// ================= BACKUP when Flightradar24 does not answer =================
+// All free. adsb.lol tells which aircraft is flying which flight right now, adsbdb.com gives the route of that flight,
+// and the Mumbai and Delhi airport websites give the flight times. Used only when Flightradar24 fails.
+const bkDay = (ts) => new Date((ts + 19800) * 1000).toISOString().slice(0, 10);   // India date of a time
+const bkTs = (day, hhmm) => {
+  const m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return 0;
+  const t = Date.parse(day + "T" + m[1].padStart(2, "0") + ":" + m[2] + ":00+05:30");
+  return isFinite(t) ? Math.round(t / 1000) : 0;
+};
+const bkNearest = (list, around) => {      // list of [time, ...]: the one closest to `around`, within 14 hours
+  let best = null, bd = 14 * 3600 + 1;
+  for (const x of list) { const d = Math.abs(x[0] - around); if (x[0] && d < bd) { bd = d; best = x; } }
+  return best;
+};
+const bkNm = (aLat, aLon, bLat, bLon) => {   // distance in nautical miles
+  const r = Math.PI / 180;
+  const h = Math.sin((bLat - aLat) * r / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin((bLon - aLon) * r / 2) ** 2;
+  return 2 * 3440.065 * Math.asin(Math.sqrt(h));
+};
+// What is this aircraft flying right now? {flight, origin, dest, eta, frac} or null (on the ground, or route unknown)
+async function liveInfo(ctx, reg) {
+  let ac;
+  try {
+    const { data } = await cachedFetch(ctx, "https://api.adsb.lol/v2/reg/" + encodeURIComponent(reg), 120);
+    ac = (data.ac || data.aircraft || [])[0];
+  } catch (e) { return null; }
+  if (!ac || ac.alt_baro === "ground") return null;
+  const callsign = String(ac.flight || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{3,8}$/.test(callsign)) return null;
+  try {
+    const { data } = await cachedFetch(ctx, "https://api.adsbdb.com/v0/callsign/" + encodeURIComponent(callsign), 6 * 3600);
+    const fr = ((data || {}).response || {}).flightroute;
+    if (!fr || typeof fr !== "object") return null;
+    const o = fr.origin || {}, d = fr.destination || {};
+    if (!o.iata_code || !d.iata_code) return null;
+    const info = { flight: fmtFlight(fr.callsign_iata || callsign.replace(/^AIC(?=\d)/, "AI")), origin: o.iata_code, dest: d.iata_code,
+                   eta: 0, frac: 0, model: String(ac.t || "") };
+    const la = parseFloat(ac.lat), lo = parseFloat(ac.lon), gs = parseFloat(ac.gs);
+    const dl = parseFloat(d.latitude), dn = parseFloat(d.longitude), ol = parseFloat(o.latitude), on = parseFloat(o.longitude);
+    if ([la, lo, dl, dn].every(isFinite) && gs > 60) {
+      const left = bkNm(la, lo, dl, dn);
+      info.eta = Math.round(Date.now() / 1000 + (left / gs * 60 + (left > 30 ? 8 : 3)) * 60);   // rough: distance left / speed + approach
+      if ([ol, on].every(isFinite)) {
+        const total = bkNm(ol, on, dl, dn);
+        if (total > 50) info.frac = Math.max(0.02, Math.min(0.98, 1 - left / total));            // how much of the trip is flown
+      }
+    }
+    return info;
+  } catch (e) { return null; }
+}
+// Mumbai airport site: times of one flight. tab "A" = arrival (scheduled + expected), "D" = departure (scheduled).
+async function bomTimes(ctx, flight, day, tab) {
+  const cache = caches.default;
+  const key = new Request("https://tailtrack-cache/bomt/" + tab + "/" + flight + "/" + day);
+  const hit = await cache.match(key);
+  if (hit) return await hit.json();
+  const r = await fetch(BOM_URL, { method: "POST", headers: BOM_HEADERS, signal: AbortSignal.timeout(9000), cf: { cacheTtl: 0 },
+    body: JSON.stringify({ Terminal: "", Date: day + "T00:00:00", SearchText: flight, PageNumber: "1", IsLoadMore: false,
+      TabName: tab, timeslot: null, DataSourceId: BOM_SOURCE, ServiceType: "Passenger" }) });
+  if (!r.ok) throw new Error("status " + r.status);
+  const data = await r.json();
+  if (!data || typeof data.FlightHtml !== "string") throw new Error("not the flight list");
+  const out = [];
+  for (const blk of data.FlightHtml.split('<div class="flightListRow">').slice(1)) {
+    const parts = decodeHtml(blk).split("|").map((x) => x.trim()).filter(Boolean);
+    const fi = parts.indexOf("Flight No");
+    if (fi < 0 || fmtFlight(parts[fi + 1]) !== flight) continue;
+    const ts = bkTs(day, parts[0]);
+    let est = /^\d{1,2}:\d{2}$/.test(parts[1] || "") ? bkTs(day, parts[1]) : 0;
+    if (ts && est) { if (est < ts - 43200) est += 86400; else if (est > ts + 43200) est -= 86400; }
+    if (ts) out.push([ts, est]);
+  }
+  ctx.waitUntil(cache.put(key, new Response(JSON.stringify(out), { headers: { "cache-control": "public, max-age=300" } })));
+  return out;
+}
+// Delhi airport site: scheduled time of one flight (dir = "arrival" or "departure"), international list first.
+async function delhiTime(ctx, flight, dir, around) {
+  const rows = [];
+  for (const way of ["I", "D"]) {
+    try {
+      const { data } = await cachedFetch(ctx, DIAL_BASE.replace("/departure?", "/" + dir + "?") + way, 540, DIAL_HEADERS);
+      if (!Array.isArray(data)) continue;
+      for (const r of data) {
+        if (fmtFlight(r && r.FLIGHTNUMBER) !== flight) continue;
+        const day = String((r && (r.FLIGHTDATE || r.FDATE)) || "").slice(0, 10);
+        const ts = bkTs(day, String((r && r.SCHEDULED_TIME) || "").trim());
+        if (ts) rows.push([ts]);
+      }
+    } catch (e) { /* the other list may still answer */ }
+  }
+  const p = bkNearest(rows, around);
+  return p ? p[0] : 0;
+}
+// One flight record (same shape as the Flightradar24 one) for an aircraft that is flying now, or null.
+async function backupFlight(ctx, reg) {
+  const L = await liveInfo(ctx, reg);
+  if (!L) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const eta = L.eta || now + 3600;
+  const start = L.frac ? Math.round(now - L.frac / (1 - L.frac) * Math.max(600, eta - now)) : now - 2 * 3600;   // about when it took off
+  let sa = 0, ea = 0, sd = 0;
+  try {
+    if (L.dest === "BOM") { const p = bkNearest(await bomTimes(ctx, L.flight, bkDay(eta), "A"), eta); if (p) { sa = p[0]; ea = p[1]; } }
+    else if (L.dest === "DEL") sa = await delhiTime(ctx, L.flight, "arrival", eta);
+  } catch (e) { /* keep the rough time */ }
+  try {
+    if (L.origin === "BOM") { const p = bkNearest(await bomTimes(ctx, L.flight, bkDay(start), "D"), start); if (p) sd = p[0]; }
+    else if (L.origin === "DEL") sd = await delhiTime(ctx, L.flight, "departure", start);
+  } catch (e) { /* keep the rough time */ }
+  const rd = L.frac ? start : (sd || start);
+  return { flight: L.flight, reg, origin: L.origin, dest: L.dest, sd: sd || rd, sa: sa || eta, rd, ra: 0, ed: rd, ea: ea || eta,
+           text: "Estimated (backup)", live: true, dgate: "", dbag: "", backup: true, model: L.model };
+}
+
 // ---------------- database (free D1) ----------------
 async function db(env) {
   if (!env.DB) throw new Error("Database not connected. Add a D1 binding called DB in Cloudflare.");
@@ -265,7 +380,13 @@ export async function onRequest(context) {
       const v = (q.get("q") || "").trim();
       if (!v) return json({ error: "missing q" }, 400);
       try { return json({ ok: true, flights: await fr24(context, by, v) }, 200, 60); }
-      catch (e) { return json({ ok: false, flights: [], error: String(e.message || e) }, 200); }
+      catch (e) {
+        if (by === "reg") {            // Flightradar24 did not answer: use the free backup sources
+          try { const b = await backupFlight(context, fmtReg(v)); return json({ ok: true, backup: true, flights: b ? [b] : [] }, 200, 60); }
+          catch (e2) { /* fall through */ }
+        }
+        return json({ ok: false, flights: [], error: String(e.message || e) }, 200);
+      }
     }
     if (path === "airport") {         // every arrival and departure at one airport, one call for all aircraft
       const code = (q.get("code") || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
@@ -318,6 +439,23 @@ export async function onRequest(context) {
         }
       }
       out.ok = out.pagesOk > 0;
+      if (!out.ok && AIRPORTS[code]) {              // Flightradar24 did not answer: use the free backup sources
+        try {
+          const [lat, lon] = AIRPORTS[code];
+          const { data } = await cachedFetch(context, `https://api.adsb.lol/v2/point/${lat}/${lon}/250`, 90);
+          let fleet = DEFAULT_REGS;                    // only our own aircraft (the list saved in Settings)
+          try { const st = await getKV(env, "settings", null); if (st && Array.isArray(st.regs)) fleet = st.regs; } catch (e) { /* default list */ }
+          const regs = [...new Set((data.ac || data.aircraft || []).filter((a) => fleet.includes(fmtReg(a.r || "")) && a.alt_baro !== "ground")
+            .map((a) => fmtReg(a.r)))].slice(0, 8);
+          const found = await Promise.all(regs.map((r) => backupFlight(context, r).catch(() => null)));
+          for (const f of found) {
+            if (!f) continue;
+            if (f.dest === code) out.arr.push(f);
+            if (f.origin === code) out.dep.push(f);
+          }
+          out.ok = true; out.backup = true;
+        } catch (e) { /* stays failed */ }
+      }
       const body = JSON.stringify(out);
       if (out.ok) context.waitUntil(caches.default.put(key, new Response(body, { headers: { "cache-control": "public, max-age=180" } })));
       return new Response(body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
