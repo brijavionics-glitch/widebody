@@ -106,8 +106,7 @@ async function delhiBays(ctx) {
 // (the app gives the flight numbers and dates), so only a few small answers are needed.
 // Mumbai gate -> parking bay number (given by Brij). Every Mumbai bay is shown with a V in front (V17, V22 ...).
 // A gate that is not in this list is shown as V + the gate number.
-const BOM_GATE_TO_BAY = { "77": "10", "76": "11", "75": "12", "74": "13", "73": "14", "72": "15", "71": "16",
-  "70": "17", "70A": "17", "70B": "17", "53": "22" };
+const BOM_GATE_TO_BAY = { "77": "10", "76": "11", "75": "12", "74": "13", "73": "14", "72": "15", "71": "16", "70": "17", "70A": "17", "70B": "17", "78": "9", "69": "8", "69B": "8", "65": "6", "86": "5", "87": "4", "68A": "17", "68B": "17", "66A": "19", "48": "21", "53": "23", "51": "24", "50": "25", "49": "26", "47": "27", "44": "28", "43": "29", "42": "30", "41": "31", "67": "", "67A": "" };   // "" = not sure yet, shown as --
 const BOM_URL = "https://csmia-mumbai.adaniairports.com/api/sitecore/FlightStatus/Search";
 const BOM_SOURCE = "{A2727810-F569-400C-A80A-91967CCC6366}";     // the id of the flight list on that site
 const BOM_HEADERS = Object.assign({}, UA, {
@@ -131,7 +130,7 @@ function parseBomRows(html, day) {
     const gate = gi >= 0 ? String(parts[gi + 1] || "").trim().toUpperCase() : "";
     const ts = Math.round(Date.parse(day + "T" + tm[1].padStart(2, "0") + ":" + tm[2] + ":00+05:30") / 1000);
     if (!isFinite(ts)) continue;
-    out.push([flight, ts, /^[A-Z0-9]{1,5}$/.test(gate) && /[0-9]/.test(gate) ? "V" + (BOM_GATE_TO_BAY[gate] || gate) : "", ti >= 0 ? String(parts[ti + 1] || "") : ""]);
+    out.push([flight, ts, /^[A-Z0-9]{1,5}$/.test(gate) && /[0-9]/.test(gate) ? (gate in BOM_GATE_TO_BAY ? (BOM_GATE_TO_BAY[gate] && "V" + BOM_GATE_TO_BAY[gate]) : "V" + gate) : "", ti >= 0 ? String(parts[ti + 1] || "") : ""]);
   }
   return out;
 }
