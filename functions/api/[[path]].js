@@ -407,6 +407,29 @@ async function trackerFlights(ctx, env, fleet) {
   return out;
 }
 
+// ---------------- bay numbers saved by the server ----------------
+// The 10 minute timer saves the Mumbai and Delhi bays in the database, so a phone has them the moment it opens.
+async function saveBays(ctx, env, bomDeps) {            // bomDeps: [[flight, departure time], ...] from Mumbai
+  const now = Math.floor(Date.now() / 1000);
+  if (now - (Number(await getKV(env, "bays_last", 0)) || 0) < 480) return;
+  await setKV(env, "bays_last", now);
+  try {
+    const d = await delhiBays(ctx);
+    if (d.ok) await setKV(env, "del_bays", { t: now, rows: d.rows });
+  } catch (e) { /* keep the saved list */ }
+  const old = (await getKV(env, "bom_bays", null)) || { t: 0, rows: [] };
+  const known = new Set(old.rows.filter((r) => r[2]).map((r) => r[0] + "|" + bkDay(r[1])));
+  const soon = bomDeps.filter(([f, sd]) => f && sd > now - 3600 && sd < now + 30 * 3600)
+    .sort((a, b) => (known.has(a[0] + "|" + bkDay(a[1])) - known.has(b[0] + "|" + bkDay(b[1]))) || a[1] - b[1]);
+  const ask = [...new Set(soon.map(([f, sd]) => f + "@" + bkDay(sd)))].slice(0, 14);
+  if (!ask.length) return;
+  const b = await mumbaiBays(ctx, ask.join(","));
+  if (!b.ok) return;
+  const got = new Set(b.rows.map((r) => r[0] + "|" + bkDay(r[1])));
+  const rows = old.rows.filter((r) => r[1] > now - 12 * 3600 && !got.has(r[0] + "|" + bkDay(r[1]))).concat(b.rows);
+  await setKV(env, "bom_bays", { t: now, rows });
+}
+
 // ---------------- database (free D1) ----------------
 async function db(env) {
   if (!env.DB) throw new Error("Database not connected. Add a D1 binding called DB in Cloudflare.");
@@ -462,11 +485,27 @@ export async function onRequest(context) {
         return json({ ok: false, flights: [], error: String(e.message || e) }, 200);
       }
     }
+    if (path === "bays") {             // the saved Mumbai and Delhi bays: instant
+      return json({ ok: true, bom: await getKV(env, "bom_bays", null), del: await getKV(env, "del_bays", null) }, 200, 0);
+    }
+    if (path === "warm") {             // called by the 10 minute timer: gets one airport's list and bays ready
+      const code = q.get("code") === "DEL" ? "DEL" : "BOM";
+      const u = new URL(`/api/airport?code=${code}&from=-12&to=36&fresh=1`, url);
+      let j = null;
+      try { j = await (await onRequest({ request: new Request(u), env, waitUntil: (p) => context.waitUntil(p) })).json(); } catch (e) { j = null; }
+      const deps = code === "BOM" && j ? (j.dep || []).filter((f) => f.origin === "BOM").map((f) => [f.flight, f.sd]) : [];
+      try { await saveBays(context, env, deps); } catch (e) { /* next run */ }
+      return json({ ok: !!(j && j.ok) });
+    }
     if (path === "airport") {         // every arrival and departure at one airport, one call for all aircraft
       const code = (q.get("code") || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
       const from = Math.max(-24, Math.min(0, Number(q.get("from") || -12)));
       const to = Math.max(6, Math.min(52, Number(q.get("to") || 26)));
       if (code.length !== 3) return json({ error: "bad code" }, 400);
+      if (q.get("fresh") !== "1" && to <= 36) {      // the timer keeps a list ready: give it at once
+        const ready = await getKV(env, "ap_" + code, null).catch(() => null);
+        if (ready && Date.now() / 1000 - ready.t < 660 && (ready.arr.length || ready.dep.length)) return json({ ok: true, code, arr: ready.arr, dep: ready.dep });
+      }
       const bucket = Math.floor(Date.now() / 540000);           // same answer for everyone for 9 minutes (the app updates every 10)
       const key = new Request(`https://widebody-cache/airport/${code}/${from}/${to}/${bucket}`);
       const hit = await caches.default.match(key);
@@ -681,7 +720,7 @@ export async function onRequest(context) {
       const st = await getKV(env, "settings", null) || { stations: DEFAULT_STATIONS, regs: DEFAULT_REGS };
       const owners = await getKV(env, "chg_owner", {}), list = await getKV(env, "chg_list", {});
       const latest = {};
-      for (const s of st.stations) {
+      for (const s of st.stations.filter((x) => x.code === "BOM" || x.code === "DEL")) {
         const u = new URL(`/api/airport?code=${s.code}&from=-12&to=36`, url);
         let j = null;
         try { j = await (await onRequest({ request: new Request(u), env, waitUntil: (p) => context.waitUntil(p) })).json(); } catch (e) { continue; }

@@ -84,6 +84,20 @@
   }
 
   const chunks = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+  // Bays already saved by the server: shown at once, before anything else has loaded.
+  async function loadSavedBays() {
+    try {
+      const j = await api("bays");
+      if (!j || !j.ok) return;
+      if (j.del && j.del.t > (S.bay.t || 0)) { S.bay = j.del; store.set("bay", S.bay); }
+      if (j.bom && j.bom.rows && j.bom.rows.length) {
+        const have = new Set(j.bom.rows.map((r) => r[0] + "|" + r[1]));
+        const keep = (S.bayBom.rows || []).filter((x) => !have.has(x[0] + "|" + x[1]));
+        S.bayBom = { t: Math.max(j.bom.t, S.bayBom.t || 0), rows: keep.concat(j.bom.rows) }; store.set("bayBom", S.bayBom);
+      }
+      render();
+    } catch (e) { /* the normal loading below still runs */ }
+  }
   async function loadBay() {
     if (!S.settings.stations.some((s) => s.code === "DEL")) return;
     try {
@@ -157,6 +171,7 @@
   async function refreshData() {
     if (S.loading && nowS() - (S.loadStart || 0) < 100) return;
     S.loading = true; S.loadStart = nowS();
+    loadSavedBays();                            // saved bays first, without waiting
     renderStatus();
     try { await Promise.race([refreshInner(), new Promise((res) => setTimeout(res, 95000))]); }
     catch (e) { /* the next update tries again */ }
@@ -715,7 +730,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 27 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 28 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
