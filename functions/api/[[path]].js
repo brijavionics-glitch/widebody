@@ -106,7 +106,7 @@ async function delhiBays(ctx) {
 // (the app gives the flight numbers and dates), so only a few small answers are needed.
 // Mumbai gate -> parking bay number (given by Brij). Every Mumbai bay is shown with a V in front (V17, V22 ...).
 // A gate that is not in this list is shown as V + the gate number.
-const BOM_GATE_TO_BAY = { "77": "10", "76": "11", "75": "12", "74": "13", "73": "14", "72": "15", "71": "16", "70": "17", "70A": "17", "70B": "17", "78": "9", "69": "8", "69B": "8", "65": "6", "86": "5", "87": "4", "68A": "18", "68B": "18", "66": "19", "66A": "19", "48": "21", "52": "23", "53": "23", "51": "24", "50": "25", "49": "26", "47": "27", "44": "28", "43": "29", "42": "30", "41": "31", "67": "7", "67A": "7" };   // "" = not sure yet, shown as --
+const BOM_GATE_TO_BAY = { "77": "10", "76": "11", "75": "12", "74": "13", "73": "14", "72": "15", "71": "16", "70": "17", "70A": "17", "70B": "17", "78": "9", "69": "8", "69B": "8", "65": "6", "86": "5", "87": "4", "68A": "18", "68B": "18", "66": "19", "66A": "19", "48": "21", "52": "23", "53": "22", "51": "24", "50": "25", "49": "26", "47": "27", "44": "28", "43": "29", "42": "30", "41": "31", "67": "7", "67A": "7" };   // "" = not sure yet, shown as --
 const BOM_URL = "https://csmia-mumbai.adaniairports.com/api/sitecore/FlightStatus/Search";
 const BOM_SOURCE = "{A2727810-F569-400C-A80A-91967CCC6366}";     // the id of the flight list on that site
 const BOM_HEADERS = Object.assign({}, UA, {
