@@ -289,7 +289,8 @@
     if (txt.includes("cancel")) return ["Cancelled", true, 0, ref];
     if (txt.includes("divert")) return ["Diverted", true, 0, ref];
     if (kind === "DEP") {
-      if (f.rd || flyingNow || (f.live && txt.includes("estimated")) || txt.includes("departed")) {
+      const early = sched && now < sched - 3600;           // more than an hour before time: it cannot have left
+      if (!early && (f.rd || flyingNow || (f.live && txt.includes("estimated")) || txt.includes("departed"))) {
         const t = f.rd || ref; return ["Departed", true, mins(t, sched), t];
       }
       if (ref && now > ref) return ["Departing", false, mins(ref, sched), ref];   // time passed, waiting for the real update
@@ -730,7 +731,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 28 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 29 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

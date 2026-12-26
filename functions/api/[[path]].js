@@ -332,7 +332,7 @@ async function backupFlight(ctx, reg) {
     if (L.origin === "BOM") { const p = bkNearest(await bomTimes(ctx, L.flight, bkDay(start), "D"), start); if (p) sd = p[0]; }
     else if (L.origin === "DEL") sd = await delhiTime(ctx, L.flight, "departure", start);
   } catch (e) { /* keep the rough time */ }
-  const rd = L.frac ? start : (sd || start);
+  const rd = Math.min(now, L.frac ? start : (sd || start));    // it is flying now, so it left in the past
   return { flight: L.flight, reg, origin: L.origin, dest: L.dest, sd: sd || rd, sa: sa || eta, rd, ra: 0, ed: rd, ea: ea || eta,
            text: "Estimated (backup)", live: true, dgate: "", dbag: "", backup: true, model: L.model };
 }
@@ -385,6 +385,7 @@ async function trackerFlights(ctx, env, fleet) {
         if (d.iata_code === "BOM") { const p = bkNearest(await bomTimes(ctx, flight, bkDay(now), "A"), now); if (p) { sa = p[0]; ea = p[1]; } }
         else if (d.iata_code === "DEL") sa = await delhiTime(ctx, flight, "arrival", now);
       }
+      if (!sd && !sa) continue;                          // the airport does not list this flight: do not invent one
       if (!x.ground) {                                  // flying: arrival time from the distance left
         const gs = parseFloat(x.a.gs), la = parseFloat(x.a.lat), lo = parseFloat(x.a.lon);
         if (!(gs > 60)) continue;
@@ -396,11 +397,11 @@ async function trackerFlights(ctx, env, fleet) {
         else continue;
       }
       const key = flight + "|" + bkDay(sd);
-      saved[key] = { flight, reg, origin: o.iata_code, dest: d.iata_code, sd, sa, rd: x.ground ? 0 : sd, ra: 0, ed: sd, ea: ea || sa,
-                     text: "Estimated (backup)", live: !x.ground, dgate: "", dbag: "", backup: true, model: String(x.a.t || ""), t: now };
+      saved[key] = { flight, reg, origin: o.iata_code, dest: d.iata_code, sd, sa, rd: x.ground || sd > now ? 0 : sd, ra: 0, ed: sd, ea: ea || sa,
+                     text: "Estimated (backup)", live: !x.ground, dgate: "", dbag: "", backup: true, model: String(x.a.t || ""), t: now, ok: 1 };
     } catch (e) { /* this aircraft is tried again next time */ }
   }
-  for (const [k, f] of Object.entries(saved)) if (Math.max(f.sd || 0, f.sa || 0) < now - 24 * 3600) delete saved[k];
+  for (const [k, f] of Object.entries(saved)) if (!f.ok || Math.max(f.sd || 0, f.sa || 0) < now - 24 * 3600) delete saved[k];   // old guessed entries go
   const out = Object.values(saved);
   try { await setKV(env, "trk", saved); } catch (e) { /* shown anyway */ }
   ctx.waitUntil(cache.put(ck, new Response(JSON.stringify(out), { headers: { "cache-control": "public, max-age=300" } })));
