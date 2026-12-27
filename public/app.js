@@ -708,9 +708,21 @@
         : `<div class="okbox">No aircraft changes. Every flight is checked at each update against the flight number and the aircraft list.</div>`);
     renderStatus();
   }
+  // Fleet search: ANP, VT-ANP, vtanp, "vt anp" (small or capital letters) all find VT-ANP
+  function fleetMatch(reg) {
+    const clean = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const q = clean(S.fleetQ), r = clean(reg);
+    if (!q) return true;
+    return r.startsWith(q) || r.replace(/^VT/, "").includes(q.replace(/^VT/, "") || q);
+  }
+  const fleetNone = () => `<div class="empty">No aircraft found for "${esc(String(S.fleetQ || "").trim())}". Check the letters.</div>`;
+  const fleetSearch = () => `<div class="fsearch"><input id="fleetq" type="search" placeholder="🔍 Search the aircraft, e.g. ANP" aria-label="Search the aircraft" ` +
+    `autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" maxlength="12"></div>`;
   function renderFleet() {
     const now = nowS();
-    const rows = S.settings.regs.map((reg) => {
+    const list = $("fleetlist");               // already on screen: change only the list, so typing is not disturbed
+    if (!list) S.fleetQ = "";
+    const rows = S.settings.regs.filter(fleetMatch).map((reg) => {
       const fl = ((S.sched[reg] || {}).flights || []).slice().sort((a, b) => (a.sd || 0) - (b.sd || 0));
       const pos = S.pos[reg];
       let where = "No data yet";
@@ -722,10 +734,12 @@
       else if (last) where = `🅿️ At ${last.dest} since ${hhmm(last.ra)}`;
       if (next && !(pos && pos.seen && !pos.ground)) where += ` · next ${next.flight} ${hhmm(next.ed || next.sd)}`;
       const m = MODEL[modelOf(reg)] || modelOf(reg);
-      if (S.type !== "ALL" && family(modelOf(reg)) !== S.type) return "";
+      if (!S.fleetQ && S.type !== "ALL" && family(modelOf(reg)) !== S.type) return "";      // a search looks in all types
       return `<div class="row"><b>${esc(reg)}${m ? `<div class="ty">${esc(m)}</div>` : ""}</b><span>${esc(where)}</span></div>`;
     }).join("");
-    $("topbody").innerHTML = typeButtons(S.settings.stations[0].code) + `<div class="box fleet"><div class="bh">✈️ Where each aircraft is now</div>${rows}</div>`;
+    const types = typeButtons(S.settings.stations[0].code);
+    if (list) { $("fleettypes").innerHTML = types; list.innerHTML = rows || (S.fleetQ ? fleetNone() : ""); }
+    else $("topbody").innerHTML = `<div id="fleettypes">${types}</div><div class="box fleet"><div class="bh">✈️ Where each aircraft is now</div>${fleetSearch()}<div id="fleetlist">${rows}</div></div>`;
     $("lightbody").innerHTML = "";
     renderStatus();
   }
@@ -734,7 +748,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 36 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 37 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
@@ -997,6 +1011,8 @@
   }
 
   // ------------------------------------------------------------------ events and start
+  document.addEventListener("input", (e) => { if (e.target.id === "fleetq") { S.fleetQ = e.target.value; renderFleet(); } });
+  document.addEventListener("keydown", (e) => { if (e.target.id === "fleetq" && e.key === "Enter") e.target.blur(); });   // closes the keyboard
   document.addEventListener("click", (e) => {
     const m = e.target.closest("#menu button");
     if (m) {

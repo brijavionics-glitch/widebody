@@ -311,3 +311,9 @@ table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-b
 .xsaved a { display: block; padding: 12px 14px; text-decoration: none; color: #000; } .xsaved b { display: block; font-size: 15px; font-weight: 800; padding-right: 30px; } .xsaved.crit b { color: #d93036; }
 .xsaved span { display: block; font-size: 13.5px; color: #333; margin-top: 4px; overflow-wrap: anywhere; } .xsaved .xm { display: flex; justify-content: space-between; gap: 8px; color: #6e6e73; font-size: 12px; margin-top: 9px; } .xsaved .xm i { white-space: nowrap; }
 .xsaved button { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; border: 0; background: none; color: #8e8e93; font-size: 15px; }
+
+/* fleet page: search box under the heading */
+.fsearch { padding: 10px 12px; border-bottom: 1px solid #1c2a42; }
+.fsearch input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid #2f4266; background: #0d1424; color: #e5e9f0; }
+.fsearch input::placeholder { color: #8b9ab5; }
+.fsearch input:focus { outline: none; border-color: #6fa3dc; }
