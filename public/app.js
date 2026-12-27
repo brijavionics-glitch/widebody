@@ -731,7 +731,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 30 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 31 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
@@ -1147,5 +1147,7 @@
   setInterval(ping, 300000);
   setInterval(loadSettings, 10 * 60000);
   setInterval(loadMsgMeta, MSG_REFRESH * 1000);
+  $("xopen").onclick = () => $("xpage").classList.remove("hidden");     // Air India IFE talk page
+  $("xback").onclick = () => $("xpage").classList.add("hidden");
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();

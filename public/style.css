@@ -292,9 +292,15 @@ table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-b
 .chgnew { color: #7dffb0; font-weight: 900; }
 @keyframes chgblink { 0%, 100% { opacity: 1; } 50% { opacity: .1; } }
 
-/* Air India IFE talk: two buttons that open a ready search on X */
-.xbox { background: #fff; border-radius: 16px; padding: 12px 13px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); color: #000; }
-.xbox b { display: block; font-size: 14.5px; font-weight: 800; } .xbox span { color: #6e6e73; font-size: 12.5px; }
-.xrow { display: flex; justify-content: center; gap: 12px; margin-top: 9px; }
-.xbtn { width: 40%; box-sizing: border-box; text-align: center; background: #000; color: #fff; text-decoration: none; border-radius: 11px; padding: 10px 4px; font-size: 13.5px; font-weight: 800; }
-.xbtn.crit { background: #d93036; }
+/* Air India IFE talk: one button opens a page of topics, each topic opens a ready search on X */
+.xbox { background: #fff; border-radius: 16px; padding: 12px 13px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); color: #000; display: flex; align-items: center; gap: 10px; }
+.xbox div { flex: 1; } .xbox b { display: block; font-size: 14.5px; font-weight: 800; } .xbox span { color: #6e6e73; font-size: 12.5px; }
+.xbtn { width: 84px; background: #000; color: #fff; border: 0; border-radius: 11px; padding: 10px 4px; font-size: 16px; font-weight: 800; }
+#xpage { position: fixed; inset: 0; z-index: 90; overflow-y: auto; background: #f2f2f7; color: #000; padding: calc(12px + env(safe-area-inset-top)) 13px 40px; }
+#xpage.hidden { display: none; }
+#xback { background: none; border: 0; color: #2b4c7e; font-size: 16px; font-weight: 800; padding: 8px 12px 8px 2px; }
+#xpage h2 { margin: 8px 2px 2px; font-size: 22px; color: #000; } #xpage p { margin: 0 2px 12px; color: #6e6e73; font-size: 13.5px; }
+.xcard { display: block; background: #fff; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; text-decoration: none; color: #000; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.xcard b { display: block; font-size: 16px; font-weight: 800; } .xcard span { display: block; font-size: 13.5px; color: #333; margin-top: 3px; }
+.xcard .xm { display: flex; justify-content: space-between; color: #6e6e73; font-size: 12.5px; margin-top: 10px; } .xm i { font-style: normal; font-weight: 800; color: #0a6ebd; }
+.xcard.crit { border-left: 5px solid #d93036; } .xcard.crit b { color: #d93036; }

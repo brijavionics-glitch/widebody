@@ -29,11 +29,8 @@
   <div id="bottomwhite">
   <h2 class="sec">Settings</h2>
   <div class="xbox">
-    <b>Air India IFE talk</b><span>What passengers are saying on X</span>
-    <div class="xrow">
-      <a class="xbtn" href="https://x.com/search?q=%28%22Air%20India%22%20OR%20%40airindia%29%20%28IFE%20OR%20%22inflight%20entertainment%22%20OR%20%22entertainment%20system%22%20OR%20screen%20OR%20monitor%20OR%20headphone%20OR%20headphones%20OR%20%22call%20button%22%20OR%20%22call%20light%22%20OR%20%22reading%20light%22%20OR%20USB%20OR%20%22charging%20port%22%20OR%20wifi%29%20-fitbit%20-pilots%20-from%3Aairindia%20-filter%3Aretweets&amp;src=typed_query&amp;f=live" target="_blank" rel="noopener">𝕏 Latest</a>
-      <a class="xbtn crit" href="https://x.com/search?q=%28%22Air%20India%22%20OR%20%40airindia%29%20%28IFE%20OR%20screen%20OR%20screens%20OR%20monitor%20OR%20%22entertainment%20system%22%29%20%28%22not%20working%22%20OR%20broken%20OR%20dead%20OR%20faulty%20OR%20defunct%20OR%20blank%20OR%20kharab%29%20-fitbit%20-pilots%20-from%3Aairindia%20-filter%3Aretweets%20within_time%3A12h&amp;src=typed_query&amp;f=live" target="_blank" rel="noopener">𝕏 Critical 12h</a>
-    </div>
+    <div><b>Air India IFE talk</b><span>What passengers are saying on X</span></div>
+    <button class="xbtn" id="xopen" aria-label="Open Air India IFE talk">𝕏</button>
   </div>
   <details class="set" id="set-stations">
     <summary>🛫 Add stations · airports shown in the app</summary>
@@ -122,6 +119,17 @@
   <div style="height:70px"></div>
   </div>
 </main>
+
+<div id="xpage" class="hidden">
+  <button id="xback">‹ Back</button>
+  <h2>Air India IFE talk</h2>
+  <p>Pick a topic. No replies, only main tweets.</p>
+  <a class="xcard crit" href="https://x.com/search?q=%28%22Air%20India%22%20OR%20%40airindia%29%20%28screen%20OR%20screens%20OR%20monitor%20OR%20IFE%29%20%28%22not%20working%22%20OR%20%22not%20work%22%20OR%20%22stopped%20working%22%20OR%20%22doesn%27t%20work%22%20OR%20%22didn%27t%20work%22%20OR%20broken%20OR%20faulty%20OR%20defunct%20OR%20dead%20OR%20blank%20OR%20kharab%29%20-fitbit%20-from%3Aairindia%20-filter%3Areplies%20-filter%3Aretweets%20within_time%3A12h&amp;src=typed_query&amp;f=live" target="_blank" rel="noopener"><b>🔴 Screen not working</b><span>Screen or monitor blank, dead or broken</span><span class="xm">Last 12 hours<i>Open on X ›</i></span></a>
+  <a class="xcard" href="https://x.com/search?q=%28%22Air%20India%22%20OR%20%40airindia%29%20%28IFE%20OR%20%22entertainment%20system%22%20OR%20%22inflight%20entertainment%22%20OR%20%22in-flight%20entertainment%22%20OR%20screen%20OR%20screens%20OR%20monitor%29%20%28%22not%20working%22%20OR%20%22not%20work%22%20OR%20%22stopped%20working%22%20OR%20%22doesn%27t%20work%22%20OR%20%22didn%27t%20work%22%20OR%20broken%20OR%20faulty%20OR%20defunct%20OR%20dead%20OR%20blank%20OR%20kharab%29%20-fitbit%20-from%3Aairindia%20-filter%3Areplies%20-filter%3Aretweets&amp;src=typed_query&amp;f=live" target="_blank" rel="noopener"><b>🎬 IFE system</b><span>All screen and entertainment complaints</span><span class="xm">Newest first<i>Open on X ›</i></span></a>
+  <a class="xcard" href="https://x.com/search?q=%28%22Air%20India%22%20OR%20%40airindia%29%20%28headphone%20OR%20headphones%20OR%20earphone%20OR%20earphones%20OR%20%22audio%20jack%22%29%20%28%22not%20working%22%20OR%20%22not%20work%22%20OR%20%22stopped%20working%22%20OR%20%22doesn%27t%20work%22%20OR%20%22didn%27t%20work%22%20OR%20broken%20OR%20faulty%20OR%20defunct%20OR%20dead%20OR%20blank%20OR%20kharab%29%20-fitbit%20-from%3Aairindia%20-filter%3Areplies%20-filter%3Aretweets&amp;src=typed_query&amp;f=live" target="_blank" rel="noopener"><b>🎧 Headphone and sound</b><span>Headphone, audio, socket</span><span class="xm">Newest first<i>Open on X ›</i></span></a>
+  <a class="xcard" href="https://x.com/search?q=%28%22Air%20India%22%20OR%20%40airindia%29%20%28%22call%20button%22%20OR%20%22call%20bell%22%20OR%20%22call%20light%22%20OR%20%22reading%20light%22%20OR%20%22reading%20lights%22%29%20%28%22not%20working%22%20OR%20%22not%20work%22%20OR%20%22stopped%20working%22%20OR%20%22doesn%27t%20work%22%20OR%20%22didn%27t%20work%22%20OR%20broken%20OR%20faulty%20OR%20defunct%20OR%20dead%20OR%20blank%20OR%20kharab%29%20-fitbit%20-from%3Aairindia%20-filter%3Areplies%20-filter%3Aretweets&amp;src=typed_query&amp;f=live" target="_blank" rel="noopener"><b>💡 Call light, reading light</b><span>Call button, call light, reading light</span><span class="xm">Newest first<i>Open on X ›</i></span></a>
+  <a class="xcard" href="https://x.com/search?q=%28%22Air%20India%22%20OR%20%40airindia%29%20%28USB%20OR%20%22charging%20port%22%20OR%20%22charging%20point%22%20OR%20%22power%20socket%22%20OR%20%22power%20outlet%22%29%20%28%22not%20working%22%20OR%20%22not%20work%22%20OR%20%22stopped%20working%22%20OR%20%22doesn%27t%20work%22%20OR%20%22didn%27t%20work%22%20OR%20broken%20OR%20faulty%20OR%20defunct%20OR%20dead%20OR%20blank%20OR%20kharab%29%20-fitbit%20-from%3Aairindia%20-filter%3Areplies%20-filter%3Aretweets&amp;src=typed_query&amp;f=live" target="_blank" rel="noopener"><b>🔌 USB and charging</b><span>USB, charging port, power socket</span><span class="xm">Newest first<i>Open on X ›</i></span></a>
+</div>
 
 <div id="sheet" class="sheet hidden"><div class="sheetbox"><div id="sheetbody"></div></div></div>
 
