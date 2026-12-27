@@ -304,3 +304,10 @@ table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-b
 .xcard b { display: block; font-size: 16px; font-weight: 800; } .xcard span { display: block; font-size: 13.5px; color: #333; margin-top: 3px; }
 .xcard .xm { display: flex; justify-content: space-between; color: #6e6e73; font-size: 12.5px; margin-top: 10px; } .xm i { font-style: normal; font-weight: 800; color: #0a6ebd; }
 .xcard.crit { border-left: 5px solid #d93036; } .xcard.crit b { color: #d93036; }
+.xadd { display: flex; gap: 8px; } .xadd input { flex: 1; min-width: 0; font-size: 16px; padding: 10px 12px; border: 1px solid #c7c7cc; border-radius: 11px; background: #fff; color: #000; }
+.xadd button { background: #000; color: #fff; border: 0; border-radius: 11px; padding: 0 18px; font-size: 14px; font-weight: 800; } .xadd button:disabled { background: #6e6e73; }
+#xmsg { min-height: 18px; margin: 6px 2px !important; font-weight: 700; } #xpage h3 { margin: 16px 2px 8px; font-size: 16px; color: #000; }
+.xsaved { position: relative; background: #fff; border-radius: 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); } .xsaved.crit { border-left: 5px solid #d93036; }
+.xsaved a { display: block; padding: 12px 14px; text-decoration: none; color: #000; } .xsaved b { display: block; font-size: 15px; font-weight: 800; padding-right: 30px; } .xsaved.crit b { color: #d93036; }
+.xsaved span { display: block; font-size: 13.5px; color: #333; margin-top: 4px; overflow-wrap: anywhere; } .xsaved .xm { display: flex; justify-content: space-between; gap: 8px; color: #6e6e73; font-size: 12px; margin-top: 9px; } .xsaved .xm i { white-space: nowrap; }
+.xsaved button { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; border: 0; background: none; color: #8e8e93; font-size: 15px; }

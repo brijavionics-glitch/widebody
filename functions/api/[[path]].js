@@ -464,6 +464,75 @@ function changeCounts(t, at) {
   const day = Math.floor((t + 19800) / 86400) * 86400 - 19800;          // midnight (India) of the flight's day
   return at >= day || (t - day < 7 * 3600 && at >= day - 3 * 3600);
 }
+// ================= AIR INDIA IFE TALK: tweets saved by the team from their link =================
+// Free: X's public embed tool (publish.x.com) gives the text of ONE tweet from its link. Nothing is searched or guessed:
+// flight and aircraft are shown only when the tweet names the flight (or the tail) and Flightradar24 knows that flight.
+const IFE_CRIT = 12 * 3600, IFE_KEEP = 40, IFE_PER_DAY = 30;
+const IFE_PARTS = [
+  [/\b(screens?|monitors?|display|tv)\b/i, "Screen", 1], [/\b(ife|entertainment|movies?)\b/i, "IFE system", 1],
+  [/\b(headphones?|earphones?|headsets?|audio|sound)\b/i, "Headphone / sound", 0], [/\bcall (button|bell|light)s?\b/i, "Call light", 0],
+  [/\breading (light|lamp)s?\b/i, "Reading light", 0], [/\b(usb|charging|charger|charge|power (socket|outlet|point))\b/i, "USB / charging", 0],
+  [/\b(remote|handset)\b/i, "Remote", 0], [/\bwi-?fi\b/i, "Wifi", 0],
+];
+const IFE_FAULTS = [
+  [/\bblank\b|\bblack(ed)?( out)? screen|screen[^.]{0,20}\bblack\b/i, "blank"], [/\b(broken|damaged|cracked)\b/i, "broken"],
+  [/\b(frozen|stuck|hang(s|ing)?|hung|reboot\w*|restart\w*)\b/i, "stuck"],
+  [/not? (\w+ )?work|n't work|stopped working|non[- ]?(functional|working)|(isn't|aren't|wasn't|not) (functional|functioning|charging|responding)|\b(dead|faulty|defunct|defective|out of order|inoperative|unserviceable|kharab|(no|none|nothing) [^.]{0,60}(work|working|works|worked))\b/i, "not working"],
+];
+function ifeRead(text) {                    // what the tweet itself says
+  const t = String(text).replace(/[\u2018\u2019]/g, "'");
+  const notFlight = (n) => /^(19|20)\d\d$|^(3[0-9]0|31[89]|321|350|380|7[0-9]7)$/.test(n);     // years and aircraft types
+  let m = t.match(/\bAI[\s-]?0*(\d{2,4})\b/) || t.match(/\bai-?0*(\d{2,4})\b/i), no = m ? m[1] : "";
+  if (!no) { m = t.match(/\b(?:air ?india|flight)(?: flight)?(?: no\.?| number)?[\s:#-]*0*(\d{2,4})\b/i); if (m && !notFlight(m[1])) no = m[1]; }
+  const r = t.match(/\bVT[\s-]?([A-Z]{3})\b/);
+  const parts = IFE_PARTS.filter((p) => p[0].test(t)), fault = (IFE_FAULTS.find((f) => f[0].test(t)) || [])[1] || "";
+  const many = /\b(all|most|many|multiple|several|entire|whole|none|no)\b[^.]{0,25}\b(screens|seats|rows?|cabin|monitors|aircraft|plane)\b/i.test(t);
+  return {
+    flight: no ? "AI" + no : "", reg: r ? "VT-" + r[1] : "",
+    defect: parts.length ? parts.slice(0, 2).map((p) => p[1]).join(" + ") + " " + (fault || "complaint") + (many ? ", many seats" : "") : "Seat complaint",
+    crit: !!fault && parts.some((p) => p[2]),
+    past: /\b(yesterday|last (week|night|month|year)|days ago|weeks ago)\b/i.test(t),
+    ours: /air ?india/i.test(t) || !!no || !!r, part: parts.length > 0,
+  };
+}
+async function ifeAdd(ctx, env, link) {
+  const m = String(link || "").match(/(?:^|\/\/|\.|\s)(?:x|twitter)\.com\/(\w{1,20})(?:\/web)?\/status\/(\d{5,20})/i);
+  if (!m) return { ok: false, error: "Paste the link of one tweet (Share, then Copy link)" };
+  const id = m[2], now = Math.floor(Date.now() / 1000), list = await getKV(env, "ife_talk", []);
+  if (list.some((x) => x.id === id)) return { ok: false, error: "This tweet is already saved" };
+  if (list.filter((x) => now - x.at < 86400).length >= IFE_PER_DAY) return { ok: false, error: "Enough tweets for today" };
+  let j = null;
+  try {
+    const r = await fetch("https://publish.x.com/oembed?omit_script=1&dnt=1&url=" + encodeURIComponent(`https://x.com/${m[1]}/status/${id}`));
+    if (r.ok) j = await r.json();
+  } catch (e) { j = null; }
+  if (!j || !j.html) return { ok: false, error: "X did not give this tweet. It may be private or deleted" };
+  const text = ((String(j.html).match(/<p[^>]*>([\s\S]*?)<\/p>/) || [])[1] || "").replace(/<br\s*\/?>/g, " ").replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&")
+    .replace(/(https?:\/\/t\.co|pic\.(twitter|x)\.com)\/\S+/g, "").replace(/\s+/g, " ").trim();
+  const a = ifeRead(text);
+  if (!a.ours && !a.part) return { ok: false, error: "This tweet does not talk about Air India or IFE" };
+  const n = Number(BigInt(id) >> 22n), t = n > 1e9 ? Math.floor((n + 1288834974657) / 1000) : now;      // the tweet number holds its exact time
+  let { flight, reg } = a, sector = "";
+  if (flight || reg) {
+    try {
+      const rows = (await fr24(ctx, flight ? "flight" : "reg", flight || reg)).filter((f) => f.sd && f.origin && f.dest);
+      const near = a.past ? null : rows.filter((f) => f.sd <= t + 2 * 3600 && f.sd >= t - 30 * 3600).sort((x, y) => y.sd - x.sd)[0];
+      if (near) { flight = flight || near.flight; reg = reg || near.reg; }
+      const s = near || (flight ? rows.find((f) => f.flight === flight) : null);
+      if (s) sector = `${s.origin} to ${s.dest}`;
+    } catch (e) { /* the headline shows what the tweet says */ }
+  }
+  const head = [reg || (flight ? "Aircraft not known" : ""), flight || "Flight not mentioned", sector, a.defect].filter(Boolean).join(" · ");
+  const item = { id, url: `https://x.com/${m[1]}/status/${id}`, by: String(j.author_name || "").slice(0, 50), text: text.slice(0, 280), t, at: now, head, crit: a.crit };
+  await setKV(env, "ife_talk", [item].concat(list).slice(0, IFE_KEEP));
+  return { ok: true, item };
+}
+async function ifeList(env) {               // critical ones stay on top for 12 hours, then newest tweet first
+  const now = Math.floor(Date.now() / 1000), top = (x) => (x.crit && now - x.at < IFE_CRIT ? 1 : 0);
+  return (await getKV(env, "ife_talk", [])).map((x) => Object.assign({}, x, { top: top(x) })).sort((x, y) => y.top - x.top || y.t - x.t);
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -745,6 +814,21 @@ export async function onRequest(context) {
       await setKV(env, "chg_owner", owners);
       await setKV(env, "chg_list", list);
       return json({ ok: true, flights: Object.keys(latest).length, changes: Object.keys(list).length });
+    }
+
+    // ----- Air India IFE talk: tweets saved from their link -----
+    if (path === "ifetalk") {
+      if (request.method === "POST") {
+        const b = await request.json().catch(() => ({}));
+        if (b.del) {
+          if (!passwordOk(env, b.password)) return json({ ok: false, error: "Wrong password" }, 403);
+          await setKV(env, "ife_talk", (await getKV(env, "ife_talk", [])).filter((x) => x.id !== String(b.del)));
+        } else {
+          const r = await ifeAdd(context, env, b.link);
+          if (!r.ok) return json(r);
+        }
+      }
+      return json({ ok: true, list: await ifeList(env) });
     }
 
     // ----- password check -----

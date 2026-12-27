@@ -731,7 +731,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 31 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 32 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
@@ -1147,7 +1147,35 @@
   setInterval(ping, 300000);
   setInterval(loadSettings, 10 * 60000);
   setInterval(loadMsgMeta, MSG_REFRESH * 1000);
-  $("xopen").onclick = () => $("xpage").classList.remove("hidden");     // Air India IFE talk page
+  // ------------------------------------------------------------------ Air India IFE talk page
+  function ifeShow(list) {
+    $("xlist").innerHTML = list.length ? list.map((x) => `<div class="xsaved${x.top ? " crit" : ""}"><a href="https://x.com/i/status/${esc(x.id)}" target="_blank" rel="noopener">` +
+      `<b>${x.top ? "🔴 " : ""}${esc(x.head)}</b><span>${esc(x.text)}</span><span class="xm">${esc(x.by)} · ${new Date(x.t * 1000).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} IST<i>Open tweet ›</i></span></a>` +
+      `<button data-delife="${esc(x.id)}" aria-label="Remove">✕</button></div>`).join("") : `<p>No saved tweets yet.</p>`;
+  }
+  const ifeMsg = (m) => { $("xmsg").textContent = m; };
+  async function ifeLoad() {
+    const j = await api("ifetalk").catch(() => ({}));
+    if (j.ok) ifeShow(j.list); else ifeMsg("Could not load the saved tweets");
+  }
+  $("xopen").onclick = () => { $("xpage").classList.remove("hidden"); ifeMsg(""); ifeLoad(); };
   $("xback").onclick = () => $("xpage").classList.add("hidden");
+  $("xadd").onclick = async () => {
+    const link = $("xlink").value.trim();
+    if (!link) return ifeMsg("Paste the tweet link first");
+    $("xadd").disabled = true; ifeMsg("Reading the tweet…");
+    const j = await post("ifetalk", { link }).catch(() => ({}));
+    $("xadd").disabled = false;
+    if (!j.ok) return ifeMsg(j.error || "Could not save. Try again");
+    $("xlink").value = ""; ifeMsg("Saved"); ifeShow(j.list);
+  };
+  $("xlist").onclick = async (e) => {
+    const b = e.target.closest("button[data-delife]"); if (!b) return;
+    const pw = await askPassword("Password to remove this tweet");
+    if (pw == null) return;
+    const j = await post("ifetalk", { del: b.dataset.delife, password: pw }).catch(() => ({}));
+    if (!j.ok) return ifeMsg(j.error || "Could not remove");
+    ifeMsg("Removed"); ifeShow(j.list);
+  };
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();
