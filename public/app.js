@@ -90,10 +90,11 @@
       const j = await api("bays");
       if (!j || !j.ok) return;
       if (j.del && j.del.t > (S.bay.t || 0)) { S.bay = j.del; store.set("bay", S.bay); }
-      if (j.bom && j.bom.rows && j.bom.rows.length) {
-        const have = new Set(j.bom.rows.map((r) => r[0] + "|" + r[1]));
+      const bom = ((j.bom && j.bom.rows) || []).filter((r) => r[2]);
+      if (bom.length) {
+        const have = new Set(bom.map((r) => r[0] + "|" + r[1]));
         const keep = (S.bayBom.rows || []).filter((x) => !have.has(x[0] + "|" + x[1]));
-        S.bayBom = { t: Math.max(j.bom.t, S.bayBom.t || 0), rows: keep.concat(j.bom.rows) }; store.set("bayBom", S.bayBom);
+        S.bayBom = { t: Math.max(j.bom.t, S.bayBom.t || 0), rows: keep.concat(bom) }; store.set("bayBom", S.bayBom);
       }
       render();
     } catch (e) { /* the normal loading below still runs */ }
@@ -102,7 +103,7 @@
     if (!S.settings.stations.some((s) => s.code === "DEL")) return;
     try {
       const j = await api("bay");
-      if (j.ok && Array.isArray(j.rows)) { S.bay = { t: nowS(), rows: j.rows }; store.set("bay", S.bay); S.bayErr = false; }
+      if (j.ok && Array.isArray(j.rows) && j.rows.length) { S.bay = { t: nowS(), rows: j.rows }; store.set("bay", S.bay); S.bayErr = false; }
       else S.bayErr = true;
     } catch (e) { S.bayErr = true; }
     S.health["Delhi airport"] = !S.bayErr;
@@ -151,8 +152,10 @@
       if (!ask.length) { S.bayBomErr = false; return; }
       const j = await api("baybom?f=" + encodeURIComponent(ask.map((r) => r.flight + "@" + iso(r.ref)).join(",")));
       if (j.ok && Array.isArray(j.rows)) {
-        const keep = (S.bayBom.rows || []).filter((x) => !ask.some((r) => r.flight === x[0]));   // new answers replace the old ones
-        S.bayBom = { t: nowS(), rows: keep.concat(j.rows) }; store.set("bayBom", S.bayBom); S.bayBomErr = false;
+        // only a real gate replaces an old one: the airport site sometimes answers with nothing, and that must not erase bays
+        const got = j.rows.filter((x) => x[2]);
+        const keep = (S.bayBom.rows || []).filter((x) => x[1] > nowS() - 24 * 3600 && !got.some((g) => g[0] === x[0] && Math.abs(g[1] - x[1]) < 12 * 3600));
+        S.bayBom = { t: got.length ? nowS() : (S.bayBom.t || 0), rows: keep.concat(got) }; store.set("bayBom", S.bayBom); S.bayBomErr = false;
         S.health["Mumbai airport"] = true;
       } else { S.bayBomErr = true; S.health["Mumbai airport"] = false; }
     } catch (e) { S.bayBomErr = true; S.health["Mumbai airport"] = false; }
@@ -731,7 +734,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 35 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 36 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

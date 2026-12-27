@@ -416,7 +416,7 @@ async function saveBays(ctx, env, bomDeps) {            // bomDeps: [[flight, de
   await setKV(env, "bays_last", now);
   try {
     const d = await delhiBays(ctx);
-    if (d.ok) await setKV(env, "del_bays", { t: now, rows: d.rows });
+    if (d.ok && d.rows.length) await setKV(env, "del_bays", { t: now, rows: d.rows });
   } catch (e) { /* keep the saved list */ }
   const old = (await getKV(env, "bom_bays", null)) || { t: 0, rows: [] };
   const known = new Set(old.rows.filter((r) => r[2]).map((r) => r[0] + "|" + bkDay(r[1])));
@@ -426,8 +426,10 @@ async function saveBays(ctx, env, bomDeps) {            // bomDeps: [[flight, de
   if (!ask.length) return;
   const b = await mumbaiBays(ctx, ask.join(","));
   if (!b.ok) return;
-  const got = new Set(b.rows.map((r) => r[0] + "|" + bkDay(r[1])));
-  const rows = old.rows.filter((r) => r[1] > now - 12 * 3600 && !got.has(r[0] + "|" + bkDay(r[1]))).concat(b.rows);
+  const fresh = b.rows.filter((r) => r[2]);      // an empty answer must not erase a saved gate
+  if (!fresh.length) return;
+  const got = new Set(fresh.map((r) => r[0] + "|" + bkDay(r[1])));
+  const rows = old.rows.filter((r) => r[1] > now - 12 * 3600 && !got.has(r[0] + "|" + bkDay(r[1]))).concat(fresh);
   await setKV(env, "bom_bays", { t: now, rows });
 }
 
