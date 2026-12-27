@@ -731,7 +731,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 32 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 33 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
@@ -1158,7 +1158,6 @@
     const j = await api("ifetalk").catch(() => ({}));
     if (j.ok) ifeShow(j.list); else ifeMsg("Could not load the saved tweets");
   }
-  $("xopen").onclick = () => { $("xpage").classList.remove("hidden"); ifeMsg(""); ifeLoad(); };
   $("xback").onclick = () => $("xpage").classList.add("hidden");
   $("xadd").onclick = async () => {
     const link = $("xlink").value.trim();
