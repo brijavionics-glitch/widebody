@@ -291,3 +291,10 @@ table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-b
 .chgold { color: #ff9e9e; font-weight: 900; text-decoration: line-through; }
 .chgnew { color: #7dffb0; font-weight: 900; }
 @keyframes chgblink { 0%, 100% { opacity: 1; } 50% { opacity: .1; } }
+
+/* Air India IFE talk: two buttons that open a ready search on X */
+.xbox { background: #fff; border-radius: 16px; padding: 12px 13px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); color: #000; }
+.xbox b { display: block; font-size: 14.5px; font-weight: 800; } .xbox span { color: #6e6e73; font-size: 12.5px; }
+.xrow { display: flex; justify-content: center; gap: 12px; margin-top: 9px; }
+.xbtn { width: 40%; box-sizing: border-box; text-align: center; background: #000; color: #fff; text-decoration: none; border-radius: 11px; padding: 10px 4px; font-size: 13.5px; font-weight: 800; }
+.xbtn.crit { background: #d93036; }
