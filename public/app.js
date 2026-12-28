@@ -743,12 +743,19 @@
     $("lightbody").innerHTML = "";
     renderStatus();
   }
+  // oldest Flightradar24 answer among the aircraft flying now, shown only when it is more than 15 minutes old
+  function frAge() {
+    const now = nowS(), ts = [];
+    for (const reg of S.settings.regs) for (const f of ((S.sched[reg] || {}).flights || [])) if (f.ft && f.rd && !f.ra && f.sd > now - 20 * 3600) ts.push(f.ft);
+    const t = ts.length ? Math.min(...ts) : 0;
+    return t && now - t > 900 ? `<br>Flightradar24 did not answer lately: some flight times are from ${hhmm(t)}` : "";
+  }
   function renderStatus() {
     const t = S.lastUpdate ? `${dmy(S.lastUpdate)} · ${hhmm(S.lastUpdate)} IST` : "not yet";
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 37 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}<br>${dots}`;
+    $("status").innerHTML = `Version 38 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}${frAge()}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

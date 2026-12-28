@@ -37,18 +37,38 @@ function json(data, status = 200, maxAge = 0) {
   });
 }
 
+// Flightradar24 refused twice in a row? Leave it alone for 4 minutes instead of asking again and again.
+let frRefused = 0, frPause = 0;
+const isFr = (u) => u.startsWith("https://api.flightradar24.com/");
+// Flightradar24's own times always win. A backup answer only fills what Flightradar24 left empty. Of two Flightradar24
+// answers the newer one wins (ft = when Flightradar24 gave it).
+function keepFr(o, f) {
+  if (!o) return f;
+  if (!f.backup) return !o.backup && (o.ft || 0) > (f.ft || 0) ? o : f;
+  if (o.backup) return f;
+  return Object.assign({}, o, { reg: f.reg, model: f.model || o.model, rd: o.rd || f.rd, ed: o.ed || f.ed, ea: o.ea || f.ea, live: !!(f.live || o.live) });
+}
+const sameTrip = (x, f) => x.flight === f.flight && Math.abs((x.sd || x.sa) - (f.sd || f.sa)) < 6 * 3600;
+
 // Ask a website, but keep the answer for `ttl` seconds so everyone shares one answer.
 async function cachedFetch(ctx, url, ttl, headers = UA) {
   const cache = caches.default;
   const key = new Request("https://widebody-cache/" + encodeURIComponent(url));
   const hit = await cache.match(key);
   if (hit) return { data: await hit.json(), cached: true };
+  const fr = isFr(url);
+  if (fr && Date.now() < frPause) throw new Error("Flightradar24 is refusing, waiting");
   let last;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await fetch(url, { headers, cf: { cacheTtl: 0 } });
+      if (fr && (r.status === 403 || r.status === 429)) {
+        if (++frRefused >= 2) { frPause = Date.now() + 240000; frRefused = 0; }
+        last = new Error("refused " + r.status); break;                  // refused: do not ask the same thing again at once
+      }
       if (r.status === 429 || r.status >= 500) { last = new Error("busy " + r.status); await sleep(800); continue; }
       if (!r.ok) throw new Error("status " + r.status);
+      if (fr) frRefused = 0;
       const data = await r.json();
       const res = new Response(JSON.stringify(data), { headers: { "cache-control": `public, max-age=${ttl}` } });
       ctx.waitUntil(cache.put(key, res));
@@ -630,7 +650,7 @@ export async function onRequest(context) {
               origin: mode === "arrivals" ? other : code, dest: mode === "arrivals" ? code : other,
               sd: sc.departure || 0, sa: sc.arrival || 0, rd: re.departure || 0, ra: re.arrival || 0,
               ed: es.departure || 0, ea: es.arrival || 0,
-              text: (f.status || {}).text || "", live: !!(f.status || {}).live,
+              text: (f.status || {}).text || "", live: !!(f.status || {}).live, ft: now,      // ft: when Flightradar24 gave these times
             };
             (mode === "arrivals" ? out.arr : out.dep).push(item);
           }
@@ -670,7 +690,7 @@ export async function onRequest(context) {
           const regs = [...new Set((data.ac || data.aircraft || []).filter((a) => fleet.includes(fmtReg(a.r || "")) && a.alt_baro !== "ground")
             .map((a) => fmtReg(a.r)))].slice(0, 8);
           const found = await Promise.all(regs.map((r) => backupFlight(context, r).catch(() => null)));
-          const put = (list, f) => { const i = list.findIndex((x) => x.flight === f.flight && x.reg === f.reg && Math.abs((x.sd || x.sa) - (f.sd || f.sa)) < 6 * 3600); if (i >= 0) list[i] = f; else list.push(f); };
+          const put = (list, f) => { const i = list.findIndex((x) => x.flight === f.flight && x.reg === f.reg && Math.abs((x.sd || x.sa) - (f.sd || f.sa)) < 6 * 3600); if (i >= 0) list[i] = keepFr(list[i], f); else list.push(f); };
           for (const f of found) {
             if (!f) continue;
             if (f.dest === code) put(out.arr, f);
@@ -687,7 +707,7 @@ export async function onRequest(context) {
             for (const [list, mine] of [[out.arr, f.dest === code], [out.dep, f.origin === code]]) {
               if (!mine) continue;
               const i = list.findIndex((x) => x.flight === f.flight && Math.abs((x.sd || x.sa) - f.sd) < 6 * 3600);
-              if (i < 0) list.push(f); else if (list[i].reg !== f.reg) list[i] = f;      // a different aircraft: aircraft change
+              if (i < 0) list.push(f); else if (list[i].reg !== f.reg) list[i] = keepFr(list[i], f);      // a different aircraft: aircraft change
               if (!out.ok) { out.ok = true; out.backup = true; }
             }
           }
@@ -708,7 +728,7 @@ export async function onRequest(context) {
             for (const [list, mine, at] of [[out.arr, f.dest === code, f.sa], [out.dep, f.origin === code, f.sd]]) {
               if (!mine || !f.flight || !at || at < lo || at > hi) continue;
               const i = list.findIndex((x) => x.flight === f.flight && Math.abs((x.sd || x.sa) - (f.sd || f.sa)) < 6 * 3600);
-              if (i < 0) { list.push(f); added++; } else if (!fresh) { list[i] = f; added++; }
+              if (i < 0) { list.push(f); added++; } else if (!fresh) { list[i] = keepFr(list[i], f); added++; }
             }
           }
         }
