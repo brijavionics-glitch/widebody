@@ -150,7 +150,7 @@ function parseBomRows(html, day) {
     const gate = gi >= 0 ? String(parts[gi + 1] || "").trim().toUpperCase() : "";
     const ts = Math.round(Date.parse(day + "T" + tm[1].padStart(2, "0") + ":" + tm[2] + ":00+05:30") / 1000);
     if (!isFinite(ts)) continue;
-    out.push([flight, ts, /^[A-Z0-9]{1,5}$/.test(gate) && /[0-9]/.test(gate) ? (gate in BOM_GATE_TO_BAY ? (BOM_GATE_TO_BAY[gate] && "V" + BOM_GATE_TO_BAY[gate]) : "V" + gate) : "", ti >= 0 ? String(parts[ti + 1] || "") : ""]);
+    out.push([flight, ts, /^[A-Z0-9]{1,5}$/.test(gate) && /[0-9]/.test(gate) ? (/^45(?![0-9])/.test(gate) ? "V14" : gate in BOM_GATE_TO_BAY ? (BOM_GATE_TO_BAY[gate] && "V" + BOM_GATE_TO_BAY[gate]) : "V" + gate) : "", ti >= 0 ? String(parts[ti + 1] || "") : ""]);
   }
   return out;
 }

@@ -328,3 +328,6 @@ table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-b
 /* a bay number is never cut short */
 table.xl td.bay { overflow: visible; text-overflow: clip; letter-spacing: -.3px; }
 #top .nm .l { white-space: nowrap; letter-spacing: 0; gap: 4px; }
+/* aircraft, time and bay always on one line */
+.nm .nrow { flex-wrap: nowrap; column-gap: 3px; white-space: nowrap; }
+.nm .nrow .nbay { font-size: 10px; margin: 0; }
