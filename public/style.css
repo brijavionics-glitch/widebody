@@ -325,6 +325,6 @@ table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-b
 .nm .nrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 4px; padding: 4px 0; }
 .nm .nrow + .nrow { border-top: 1px solid #22324d; }
 .nm .nrow a.rg { text-decoration: none; white-space: nowrap; }
-.nm .nrow .nst { width: 100%; }
 /* a bay number is never cut short */
 table.xl td.bay { overflow: visible; text-overflow: clip; letter-spacing: -.3px; }
+#top .nm .l { white-space: nowrap; letter-spacing: 0; gap: 4px; }

@@ -382,13 +382,12 @@
       const head = `<div class="nm ${kind}"><div class="l"><span class="d"></span>${label}</div>`;
       const r = list[0];
       if (!r) return head + `<div class="r2">None in this time window</div></div>`;
-      // two or more: one short row each (aircraft, time, bay); tap the aircraft name to share
-      if (list.length > 1) return head + list.map((x) => `<div class="nrow"><a class="rg" target="_blank" rel="noopener" href="${wa(shareText(x, kind, place))}">${esc(x.reg)}</a>` +
-        `<span class="ntime">${x.exp || x.sched}</span>${bayTag(x, kind)}${stat(x)}</div>`).join("") + `</div>`;
-      return head + `<div class="r1"><span class="rg" style="white-space:nowrap">${esc(r.reg)} ${bayTag(r, kind)}</span>` +
-        `<a class="w" target="_blank" rel="noopener" href="${wa(shareText(r, kind, place))}">Share</a></div>` +
-        `<div class="sec2">${esc(kind === "arr" ? cityName(r.from) + " to " + place : place + " to " + cityName(r.to))}</div>` +
-        `<div class="r2"><span class="ntime">${r.exp || r.sched}</span> ${stat(r)}</div></div>`;
+      // only aircraft, time and bay; tap the aircraft name to share
+      const name = (x) => `<a class="rg" target="_blank" rel="noopener" href="${wa(shareText(x, kind, place))}">${esc(x.reg)}</a>`;
+      if (list.length > 1) return head + list.map((x) => `<div class="nrow">${name(x)}<span class="ntime">${x.exp || x.sched}</span>${bayTag(x, kind)}</div>`).join("") + `</div>`;
+      // only one: same single line; how late or early sits small beside the heading
+      return head.replace(`${label}</div>`, `${label}<span style="margin-left:auto">${stat(r)}</span></div>`) +
+        `<div class="nrow">${name(r)}<span class="ntime">${r.exp || r.sched}</span>${bayTag(r, kind)}</div></div>`;
     };
     return `<div class="nx">${card(pick(arr), "arr")}${card(pick(dep), "dep")}</div>`;
   }
@@ -763,7 +762,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 39 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}${frAge()}<br>${dots}`;
+    $("status").innerHTML = `Version 40 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}${frAge()}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)
