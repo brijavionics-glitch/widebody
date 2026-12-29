@@ -369,18 +369,26 @@
   // ------------------------------------------------------------------ html pieces
   function nextCards(arr, dep, place, bay) {
     const now = nowS();
-    const pick = (rows) => rows.filter((r) => !r.done && r.expT && r.expT >= now - 600).sort((a, b) => a.expT - b.expT)[0];
-    const card = (r, kind) => {
+    // the next flight, and every other one less than 2 hours after it
+    const pick = (rows) => {
+      const up = rows.filter((r) => !r.done && r.expT && r.expT >= now - 600).sort((a, b) => a.expT - b.expT);
+      return up.filter((r) => r.expT - up[0].expT < 2 * 3600);
+    };
+    const bayTag = (r, kind) => bay ? `<span class="nbay">Bay ${esc(bay(r, kind) || "--")}</span>` : "";
+    const stat = (r) => `<span class="nst" style="color:${r.delay > 60 ? "#ff453a" : (r.delay > 15 ? "#ff9f0a" : "#30d158")}">${timing(r.delay)}</span>`;
+    const card = (list, kind) => {
       const ty = S.type !== "ALL" ? S.type + " " : "";
       const label = kind === "arr" ? `NEXT ${ty}ARRIVAL` : `NEXT ${ty}DEPARTURE`;
-      if (!r) return `<div class="nm ${kind}"><div class="l"><span class="d"></span>${label}</div><div class="r2">None in this time window</div></div>`;
-      const mins = (r.expT - now) / 60;
-      const colour = r.delay > 60 ? "#ff453a" : (r.delay > 15 ? "#ff9f0a" : "#30d158");
-      return `<div class="nm ${kind}"><div class="l"><span class="d"></span>${label}</div><div class="r1"><span class="rg" style="white-space:nowrap">${esc(r.reg)}` +
-        (bay ? ` <span style="color:#ff453a;font-size:10.5px;margin-left:2px;white-space:nowrap">Bay ${esc(bay(r, kind) || "--")}</span>` : "") + `</span>` +
+      const head = `<div class="nm ${kind}"><div class="l"><span class="d"></span>${label}</div>`;
+      const r = list[0];
+      if (!r) return head + `<div class="r2">None in this time window</div></div>`;
+      // two or more: one short row each (aircraft, time, bay); tap the aircraft name to share
+      if (list.length > 1) return head + list.map((x) => `<div class="nrow"><a class="rg" target="_blank" rel="noopener" href="${wa(shareText(x, kind, place))}">${esc(x.reg)}</a>` +
+        `<span class="ntime">${x.exp || x.sched}</span>${bayTag(x, kind)}${stat(x)}</div>`).join("") + `</div>`;
+      return head + `<div class="r1"><span class="rg" style="white-space:nowrap">${esc(r.reg)} ${bayTag(r, kind)}</span>` +
         `<a class="w" target="_blank" rel="noopener" href="${wa(shareText(r, kind, place))}">Share</a></div>` +
         `<div class="sec2">${esc(kind === "arr" ? cityName(r.from) + " to " + place : place + " to " + cityName(r.to))}</div>` +
-        `<div class="r2">${mins <= 0 ? "Due now" : niceDur(mins)} · <span style="color:${colour}">${timing(r.delay)}</span> · ${r.exp || r.sched}</div></div>`;
+        `<div class="r2"><span class="ntime">${r.exp || r.sched}</span> ${stat(r)}</div></div>`;
     };
     return `<div class="nx">${card(pick(arr), "arr")}${card(pick(dep), "dep")}</div>`;
   }
@@ -755,7 +763,7 @@
     const dots = ["Flightradar24", "adsb.lol", "adsb.fi", "FlyItalyADSB", "Mumbai airport", "Delhi airport"].map((n) => {
       const v = S.health[n]; return `<span class="dot ${v === true ? "ok" : (v === false ? "fail" : "idle")}"></span>${n}`;
     }).join("");
-    $("status").innerHTML = `Version 38 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}${frAge()}<br>${dots}`;
+    $("status").innerHTML = `Version 39 · Last update ${t} · updates every 10 minutes${S.loading ? " · updating…" : ""}${frAge()}<br>${dots}`;
   }
 
   // ------------------------------------------------------------------ settings (shared for everyone, password every time)

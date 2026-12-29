@@ -317,3 +317,14 @@ table.arrx .trk .pl span { font-size: 13px; line-height: 14px; display: inline-b
 .fsearch input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid #2f4266; background: #0d1424; color: #e5e9f0; }
 .fsearch input::placeholder { color: #8b9ab5; }
 .fsearch input:focus { outline: none; border-color: #6fa3dc; }
+
+/* next arrival / departure: bay, time, small status; short rows when there are two or more */
+.nm .nbay { color: #ff453a; font-size: 10.5px; font-weight: 800; white-space: nowrap; }
+.nm .ntime { font-size: 13px; font-weight: 800; color: #fff; }
+.nm .nst { font-size: 9.5px; font-weight: 800; white-space: nowrap; }
+.nm .nrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 4px; padding: 4px 0; }
+.nm .nrow + .nrow { border-top: 1px solid #22324d; }
+.nm .nrow a.rg { text-decoration: none; white-space: nowrap; }
+.nm .nrow .nst { width: 100%; }
+/* a bay number is never cut short */
+table.xl td.bay { overflow: visible; text-overflow: clip; letter-spacing: -.3px; }
